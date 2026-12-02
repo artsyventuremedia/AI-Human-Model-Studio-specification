@@ -2,6 +2,7 @@
     python -m app.cli seed
     python -m app.cli create-admin EMAIL
     python -m app.cli grant-credits ORG_SLUG N
+    python -m app.cli seed-demo EMAIL          (demo models in that user's Model Library; idempotent)
     python -m app.cli restore-backup STORAGE_KEY TARGET_DATABASE_URL --confirm
         Decrypts a backup made by the nightly/admin backup task (backups/*.dump.gz.enc, Fernet + gzip) and
         pg_restore's it into TARGET_DATABASE_URL (--clean --if-exists). Run `alembic upgrade head` afterwards.
@@ -67,6 +68,11 @@ def main(argv: list[str]) -> int:
                 subprocess.run(["pg_restore", "--clean", "--if-exists", "--no-owner", f"--dbname={target}", dump],
                                check=True)
             print(f"restored {key} ({len(payload)} bytes) into target database")
+        elif cmd == "seed-demo":
+            from app.demo import seed_demo
+
+            created = seed_demo(db, argv[1])
+            print("demo models created:", ", ".join(created) if created else "none (already present)")
         elif cmd == "grant-credits":
             org = db.scalar(select(Organization).where(Organization.slug == argv[1]))
             org.credit_balance += int(argv[2])

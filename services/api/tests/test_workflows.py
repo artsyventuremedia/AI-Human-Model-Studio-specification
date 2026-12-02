@@ -307,3 +307,19 @@ def test_low_confidence_identity_scores_excluded_from_report(user, worker):
     worker.drain(quality={"identity_similarity": 0.81, "face_px": 140})
     rep = user.get(f"/models/{m['id']}").json()["identity_report"]
     assert rep["count"] == 1 and rep["mean_similarity"] == 0.81  # the low-confidence 0.55 did not drag it down
+
+
+def test_seed_demo_models_in_library(user):
+    from app.core.db import SessionLocal
+    from app.demo import DEMO_MODELS, seed_demo
+
+    with SessionLocal() as db:
+        created = seed_demo(db, user.user["email"])
+        assert len(created) == len(DEMO_MODELS)
+        assert seed_demo(db, user.user["email"]) == []  # idempotent
+    lib = {m["name"]: m for m in user.get("/models").json()}
+    assert {"Ava Brooks", "Meera Iyer", "Mei Chen", "Sofia Marin", "Lena Hart"} <= set(lib)
+    ava = user.get(f"/models/{lib['Ava Brooks']['id']}").json()
+    assert len([r for r in ava["references"] if r["approved"]]) == 4 and ava["references"][0]["is_primary"]
+    assert ava["cover_url"] and len(user.get(f"/models/{ava['id']}/images").json()) == 7
+    assert user.get("/assets/images", params={"tag": "demo"}).json()["items"]  # images in the asset gallery
