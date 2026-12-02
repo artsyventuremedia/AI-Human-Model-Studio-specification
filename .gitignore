@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.pyc
+.venv*/
+.pytest_cache/
+*.egg-info/
+# Models, data, secrets
+.models/
+data/
+*.db
+.env
+.env.*
+!.env.example
+# Node / builds
+node_modules/
+.next/
+apps/web/out/
+dist/
+coverage/
+# Tauri
+apps/desktop/src-tauri/target/
+# AI verification artefacts (keep the report, ignore large logs)
+tests/ai-quality/*.log
+.models-test/
+apps/web/e2e/test-results/
+apps/web/playwright-report/
+*.tsbuildinfo
+next-env.d.ts
+tests/e2e/*.log

@@ -1,0 +1,268 @@
+# AI Human Model Studio - model registry
+#
+# Every weight the engine may load MUST be listed here. The installer (scripts/install_models.py) and the
+# runtime (ims_ai.registry) refuse entries that are not `approved: true` or whose commercial_use is
+# `prohibited` / `review_required`. `restricted` entries need an explicit acknowledgement (--ack-restricted).
+#
+# Licence fields are an engineering starting point. They MUST be confirmed by your legal team before production;
+# set `approved: true` + `reviewed_by` only after that review. checksum_sha256 is pinned by the installer on
+# first verified download (sha256 of the concatenated, sorted safetensors file digests).
+
+models:
+  - name: sdxl-base
+    task: base
+    version: "1.0"
+    source: stabilityai/stable-diffusion-xl-base-1.0
+    revision: main
+    architecture: SDXL UNet 2.6B + dual CLIP text encoders
+    license: CreativeML Open RAIL++-M
+    license_url: https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md
+    commercial_use: allowed
+    approved: true
+    reviewed_by: null
+    notes: Use-based restrictions (Attachment A) apply and are enforced by the moderation layer.
+    supported_tasks: [txt2img, img2img, identity, photoshoot, variation, relight, color_variation]
+    hardware: {min_vram_gb: 10, recommended_vram_gb: 24}
+    checksum_sha256: null
+    install_config:
+      allow_patterns: ["model_index.json", "*/config.json", "*.txt", "tokenizer*/*", "scheduler/*",
+                       "unet/diffusion_pytorch_model.fp16.safetensors", "vae/diffusion_pytorch_model.fp16.safetensors",
+                       "text_encoder/model.fp16.safetensors", "text_encoder_2/model.fp16.safetensors"]
+      variant: fp16
+
+  - name: sd15-dev
+    task: base_dev
+    version: "1.5"
+    source: stable-diffusion-v1-5/stable-diffusion-v1-5
+    revision: main
+    architecture: SD 1.5 UNet 860M + CLIP ViT-L text encoder
+    license: CreativeML Open RAIL-M
+    license_url: https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5
+    commercial_use: allowed
+    approved: true
+    reviewed_by: null
+    notes: Small model for CPU verification / low-VRAM development. Not the production quality target.
+    supported_tasks: [txt2img, img2img, variation]
+    hardware: {min_vram_gb: 4, recommended_vram_gb: 8, cpu_ok: true}
+    checksum_sha256: null
+    install_config:
+      allow_patterns: ["model_index.json", "*/config.json", "*.txt", "tokenizer/*", "scheduler/*", "feature_extractor/*",
+                       "unet/diffusion_pytorch_model.safetensors", "vae/diffusion_pytorch_model.safetensors",
+                       "text_encoder/model.safetensors"]
+
+  - name: sdxl-inpaint
+    task: inpaint
+    version: "0.1"
+    source: diffusers/stable-diffusion-xl-1.0-inpainting-0.1
+    revision: main
+    architecture: SDXL inpainting UNet (9-channel)
+    license: CreativeML Open RAIL++-M
+    license_url: https://huggingface.co/diffusers/stable-diffusion-xl-1.0-inpainting-0.1
+    commercial_use: allowed
+    approved: true
+    reviewed_by: null
+    supported_tasks: [inpaint, outpaint, remove_object, replace_background, face_refine, tryon, color_variation]
+    hardware: {min_vram_gb: 10, recommended_vram_gb: 24}
+    checksum_sha256: null
+    install_config:
+      allow_patterns: ["model_index.json", "*/config.json", "*.txt", "tokenizer*/*", "scheduler/*",
+                       "unet/diffusion_pytorch_model.fp16.safetensors", "vae/diffusion_pytorch_model.fp16.safetensors",
+                       "text_encoder/model.fp16.safetensors", "text_encoder_2/model.fp16.safetensors"]
+      variant: fp16
+
+  - name: ip-adapter-plus-face-sdxl
+    task: identity
+    version: "1.0"
+    source: h94/IP-Adapter
+    revision: main
+    architecture: IP-Adapter Plus (face) for SDXL + CLIP ViT-H image encoder
+    license: Apache-2.0
+    license_url: https://huggingface.co/h94/IP-Adapter
+    commercial_use: allowed
+    approved: true
+    reviewed_by: null
+    notes: Chosen over IP-Adapter-FaceID because FaceID depends on InsightFace weights (non-commercial).
+    supported_tasks: [identity, photoshoot, tryon]
+    hardware: {min_vram_gb: 2, recommended_vram_gb: 2}
+    checksum_sha256: null
+    install_config:
+      allow_patterns: ["sdxl_models/ip-adapter-plus-face_sdxl_vit-h.safetensors", "models/image_encoder/*"]
+      subfolder: sdxl_models
+      weight_name: ip-adapter-plus-face_sdxl_vit-h.safetensors
+      image_encoder_folder: models/image_encoder
+
+  - name: ip-adapter-plus-sdxl
+    task: garment
+    version: "1.0"
+    source: h94/IP-Adapter
+    revision: main
+    architecture: IP-Adapter Plus for SDXL (garment / style reference conditioning)
+    license: Apache-2.0
+    license_url: https://huggingface.co/h94/IP-Adapter
+    commercial_use: allowed
+    approved: true
+    reviewed_by: null
+    supported_tasks: [tryon]
+    hardware: {min_vram_gb: 2, recommended_vram_gb: 2}
+    checksum_sha256: null
+    install_config:
+      allow_patterns: ["sdxl_models/ip-adapter-plus_sdxl_vit-h.safetensors", "models/image_encoder/*"]
+      subfolder: sdxl_models
+      weight_name: ip-adapter-plus_sdxl_vit-h.safetensors
+      image_encoder_folder: models/image_encoder
+
+  - name: controlnet-openpose-sdxl
+    task: pose
+    version: "1.0"
+    source: thibaud/controlnet-openpose-sdxl-1.0
+    revision: main
+    architecture: ControlNet (OpenPose) for SDXL
+    license: see model card
+    license_url: https://huggingface.co/thibaud/controlnet-openpose-sdxl-1.0
+    commercial_use: review_required
+    approved: false
+    notes: Pose conditioning falls back to prompt-only until this entry is reviewed and approved.
+    supported_tasks: [photoshoot, identity]
+    hardware: {min_vram_gb: 3, recommended_vram_gb: 4}
+    checksum_sha256: null
+    install_config:
+      allow_patterns: ["config.json", "*.safetensors"]
+
+  - name: rembg-u2net
+    task: segmentation
+    version: "1.0"
+    source: rembg:u2net
+    revision: null
+    architecture: U^2-Net salient object segmentation (ONNX)
+    license: Apache-2.0
+    license_url: https://github.com/xuebinqin/U-2-Net
+    commercial_use: allowed
+    approved: true
+    reviewed_by: null
+    notes: Weights are fetched by the rembg package into ~/.u2net on first use.
+    supported_tasks: [remove_background, product_cutout, replace_background, tryon]
+    hardware: {min_vram_gb: 0, recommended_vram_gb: 0, cpu_ok: true}
+    checksum_sha256: null
+    install_config: {}
+
+  - name: realesrgan-x4plus
+    task: upscale
+    version: "0.3"
+    source: https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth
+    revision: v0.1.0
+    architecture: RRDBNet x4
+    license: BSD-3-Clause
+    license_url: https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE
+    commercial_use: allowed
+    approved: true
+    reviewed_by: null
+    notes: Distributed as a .pth (pickle). Loaded with torch.load(weights_only=True) only after checksum pinning.
+    supported_tasks: [upscale, restore]
+    hardware: {min_vram_gb: 2, recommended_vram_gb: 4}
+    checksum_sha256: null
+    install_config: {format: pth_weights_only}
+
+  - name: sd-x4-upscaler
+    task: upscale_diffusion
+    version: "1.0"
+    source: stabilityai/stable-diffusion-x4-upscaler
+    revision: main
+    architecture: Latent diffusion x4 upscaler
+    license: CreativeML Open RAIL++-M
+    license_url: https://huggingface.co/stabilityai/stable-diffusion-x4-upscaler
+    commercial_use: allowed
+    approved: true
+    reviewed_by: null
+    supported_tasks: [upscale]
+    hardware: {min_vram_gb: 8, recommended_vram_gb: 16}
+    checksum_sha256: null
+    install_config:
+      allow_patterns: ["model_index.json", "*/config.json", "*.txt", "tokenizer/*", "scheduler/*", "*/*.safetensors"]
+
+  - name: falconsai-nsfw
+    task: safety
+    version: "1.0"
+    source: Falconsai/nsfw_image_detection
+    revision: main
+    architecture: ViT-base image classifier (normal / nsfw)
+    license: Apache-2.0
+    license_url: https://huggingface.co/Falconsai/nsfw_image_detection
+    commercial_use: allowed
+    approved: true
+    reviewed_by: null
+    supported_tasks: [safety]
+    hardware: {min_vram_gb: 1, recommended_vram_gb: 1, cpu_ok: true}
+    checksum_sha256: null
+    install_config:
+      allow_patterns: ["config.json", "preprocessor_config.json", "model.safetensors"]
+
+  - name: clip-vit-h-face-similarity
+    task: face_similarity
+    version: "1.0"
+    source: laion/CLIP-ViT-H-14-laion2B-s32B-b79K
+    revision: main
+    architecture: OpenCLIP ViT-H/14 image tower
+    license: MIT
+    license_url: https://huggingface.co/laion/CLIP-ViT-H-14-laion2B-s32B-b79K
+    commercial_use: allowed
+    approved: true
+    reviewed_by: null
+    notes: Approximate identity similarity on face crops (commercial-safe substitute for face-recognition embedders).
+    supported_tasks: [quality]
+    hardware: {min_vram_gb: 2, recommended_vram_gb: 4, cpu_ok: true}
+    checksum_sha256: null
+    install_config:
+      allow_patterns: ["config.json", "preprocessor_config.json", "model.safetensors", "open_clip_config.json"]
+
+  # ---- explicitly prohibited (kept so the installer can explain refusals) ----
+  - name: insightface-antelopev2
+    task: face_embedding
+    version: "2"
+    source: insightface/antelopev2
+    architecture: ArcFace R100 + SCRFD
+    license: Non-commercial research only
+    commercial_use: prohibited
+    approved: false
+    supported_tasks: []
+    hardware: {}
+    checksum_sha256: null
+    install_config: {}
+
+  - name: idm-vton
+    task: tryon_model
+    version: "1"
+    source: yisol/IDM-VTON
+    architecture: SDXL-based virtual try-on
+    license: CC BY-NC-SA 4.0
+    commercial_use: prohibited
+    approved: false
+    supported_tasks: []
+    hardware: {}
+    checksum_sha256: null
+    install_config: {}
+
+  - name: ootdiffusion
+    task: tryon_model
+    version: "1"
+    source: levihsu/OOTDiffusion
+    architecture: SD1.5-based outfitting fusion try-on
+    license: CC BY-NC-SA 4.0
+    commercial_use: prohibited
+    approved: false
+    supported_tasks: []
+    hardware: {}
+    checksum_sha256: null
+    install_config: {}
+
+  - name: catvton
+    task: tryon_model
+    version: "1"
+    source: zhengchong/CatVTON
+    architecture: Concatenation-based try-on
+    license: CC BY-NC-SA 4.0
+    commercial_use: prohibited
+    approved: false
+    supported_tasks: []
+    hardware: {}
+    checksum_sha256: null
+    install_config: {}

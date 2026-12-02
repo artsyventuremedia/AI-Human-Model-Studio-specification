@@ -1,0 +1,33 @@
+{
+  "host": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10",
+  "started": "2026-12-02 13:05:17",
+  "install": {
+    "name": "sd15-dev",
+    "source": "stable-diffusion-v1-5/stable-diffusion-v1-5",
+    "revision": "main",
+    "license": "CreativeML Open RAIL-M",
+    "commercial_use": "allowed",
+    "checksum_sha256": "7028d75f37f19b2d16a4d966e6c8a63488d97e23dda7881bb907dbb92f16cb4d",
+    "pinned": false,
+    "installed_at": "2026-12-02T08:23:23.821227+00:00"
+  },
+  "install_seconds": 2886.1,
+  "device": "cpu",
+  "torch": "2.15.0+cpu",
+  "load_seconds": 14.6,
+  "generate_seconds": 502.9,
+  "model": "sd15-dev",
+  "model_source": "stable-diffusion-v1-5/stable-diffusion-v1-5",
+  "licence": "CreativeML Open RAIL-M",
+  "prompt": "professional studio portrait photo of a 30-year-old adult woman, corporate attire, soft lighting, photorealistic, sharp focus",
+  "seed": 1234,
+  "steps": 20,
+  "size": [
+    512,
+    512
+  ],
+  "pixel_std": 63.96,
+  "pixel_mean": 121.33,
+  "finished": "2026-12-02 14:02:15"
+}

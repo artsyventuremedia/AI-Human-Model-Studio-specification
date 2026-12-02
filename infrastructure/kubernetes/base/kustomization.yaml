@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ims
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: ai-human-model-studio
+    includeSelectors: false
+resources:
+  - configmap.yaml
+  - api.yaml
+  - web.yaml
+  - celery.yaml
+  - gpu-workers.yaml
+  - ingress.yaml
+  - networkpolicies.yaml
+# secret.template.yaml is intentionally NOT included; create ims-secrets out-of-band.
+images:
+  - name: ims-api
+    newName: registry.example.com/ims/api
+    newTag: latest
+  - name: ims-web
+    newName: registry.example.com/ims/web
+    newTag: latest
+  - name: ims-worker
+    newName: registry.example.com/ims/worker
+    newTag: latest

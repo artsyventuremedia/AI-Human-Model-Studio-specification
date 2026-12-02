@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ims-worker"
+version = "0.1.0"
+description = "AI Human Model Studio GPU inference worker"
+requires-python = ">=3.10"
+dependencies = ["ims-ai", "httpx>=0.27"]
+
+[project.scripts]
+ims-worker = "ims_worker.main:main"
+
+[tool.setuptools.packages.find]
+include = ["ims_worker*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

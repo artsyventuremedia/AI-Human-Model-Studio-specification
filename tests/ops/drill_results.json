@@ -1,0 +1,14 @@
+{
+  "ok": true,
+  "backup_status": "completed",
+  "backup_key": "backups/20261202-084002-73b7fcf9.dump.gz.enc",
+  "backup_bytes": 39052,
+  "backup_notes": "",
+  "encrypted_at_rest": true,
+  "restore_output": "restored backups/20261202-084002-73b7fcf9.dump.gz.enc (177237 bytes) into target database",
+  "tables": 52,
+  "rows_source": 78,
+  "rows_restored": 78,
+  "mismatched_tables": [],
+  "restored_decrypts": "Encrypted Person 3"
+}

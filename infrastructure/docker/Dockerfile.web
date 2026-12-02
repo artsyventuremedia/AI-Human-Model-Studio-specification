@@ -1,0 +1,29 @@
+# Next.js web app (standalone output). Build from repo root:
+#   docker build -f infrastructure/docker/Dockerfile.web -t ims-web .
+# Requires `output: "standalone"` in apps/web/next.config.*
+FROM node:22-alpine AS deps
+WORKDIR /app
+COPY apps/web/package.json apps/web/package-lock.json* ./
+RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+FROM node:22-alpine AS build
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
+ARG NEXT_PUBLIC_API_BASE_URL=/api/v1
+ENV NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
+COPY --from=deps /app/node_modules ./node_modules
+COPY apps/web/ ./
+RUN npm run build
+
+FROM node:22-alpine AS runtime
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
+RUN addgroup -S -g 10001 ims && adduser -S -u 10001 -G ims ims
+COPY --from=build --chown=ims:ims /app/.next/standalone ./
+COPY --from=build --chown=ims:ims /app/.next/static ./.next/static
+COPY --from=build --chown=ims:ims /app/public ./public
+USER ims
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:3000/ >/dev/null || exit 1
+CMD ["node", "server.js"]

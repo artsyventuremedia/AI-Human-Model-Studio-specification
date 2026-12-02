@@ -1,0 +1,129 @@
+{
+  "steps": [
+    {
+      "step": "migrated",
+      "db": "sqlite:///C:/Users/sarad/AppData/Local/Temp/ims-e2e-9pk02ko4/e2e.db"
+    },
+    {
+      "step": "api_up"
+    },
+    {
+      "step": "registered"
+    },
+    {
+      "step": "worker_registered",
+      "workers": [
+        {
+          "worker_id": "e2e-\u2026",
+          "location": "cloud",
+          "pools": [
+            "image",
+            "edit"
+          ],
+          "status": "online",
+          "status_detail": "cpu ready (cpu); 10 job types available; unavailable: color_variation, identity, photoshoot, replace_background, tryon",
+          "gpus": [],
+          "device_id": null
+        }
+      ]
+    },
+    {
+      "step": "txt2img",
+      "status": "succeeded",
+      "seconds": 189.5,
+      "images": 2,
+      "error": null
+    },
+    {
+      "step": "asset_served_with_ai_label",
+      "size": [
+        512,
+        512
+      ],
+      "labels": {
+        "ai_generated": "true",
+        "generator": "AI Human Model Studio",
+        "digital_source_type": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia",
+        "created_at": "2026-12-02T08:36:53.404396+00:00",
+        "job_id": "b4f5f3a6-2de9-480b-973d-f71f2b742523",
+        "job_type": "txt2img",
+        "seed": "2324526161",
+        "model_code": "",
+        "XML:com.adobe.xmp": "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n<rdf:Description xmlns:Iptc4xmpExt=\"http://iptc.org/std/Iptc4xmpExt/2008-02-29/\"\n Iptc4xmpExt:DigitalSourceType=\"http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia\"/></rdf:RDF></x:xmpmeta>"
+      }
+    },
+    {
+      "step": "model_saved",
+      "model_code": "HM-5QFCBGG4"
+    },
+    {
+      "step": "edit_inpaint",
+      "status": "succeeded",
+      "seconds": 51.5,
+      "size": [
+        512,
+        512
+      ],
+      "error": null
+    },
+    {
+      "step": "edit_outpaint",
+      "status": "succeeded",
+      "seconds": 83.4,
+      "size": [
+        640,
+        512
+      ],
+      "error": null
+    },
+    {
+      "step": "edit_upscale",
+      "status": "succeeded",
+      "seconds": 1.5,
+      "size": [
+        1024,
+        1024
+      ],
+      "error": null
+    },
+    {
+      "step": "identity_job_without_weights",
+      "status": "queued",
+      "message": "Queued - online image workers cannot run 'identity' yet (required model weights are not installed or licensed). The job will start when a capable worker is available."
+    },
+    {
+      "step": "dashboard",
+      "totals": {
+        "models": 1,
+        "images": 5,
+        "videos": 0,
+        "favorites": 0,
+        "influencers": 0,
+        "ambassadors": 0,
+        "active_jobs": 0,
+        "storage_bytes": 3782870,
+        "credit_balance": 995
+      },
+      "gpu": {
+        "pools": {
+          "image": {
+            "online": 1,
+            "unavailable": 0,
+            "busy": 0
+          },
+          "edit": {
+            "online": 1,
+            "unavailable": 0,
+            "busy": 0
+          }
+        },
+        "workers_visible": 1
+      }
+    }
+  ],
+  "ok": true,
+  "logs": {
+    "api": "C:\\Users\\sarad\\AppData\\Local\\Temp\\ims-e2e-9pk02ko4\\api.log",
+    "worker": "C:\\Users\\sarad\\AppData\\Local\\Temp\\ims-e2e-9pk02ko4\\worker.log"
+  }
+}

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Boot-time bootstrap for an IMS GPU worker. Assumes a GPU AMI with NVIDIA driver + Docker + Container Toolkit.
+set -euo pipefail
+TOKEN=$(aws ssm get-parameter --region "${region}" --name "${token_parameter}" --with-decryption --query Parameter.Value --output text)
+mkdir -p /srv/ims/models
+docker rm -f ims-worker >/dev/null 2>&1 || true
+docker run -d --name ims-worker --restart unless-stopped --gpus all \
+  --read-only --tmpfs /tmp:rw,size=50g --security-opt no-new-privileges \
+  -e IMS_API_URL="${api_url}" -e IMS_WORKER_TOKEN="$TOKEN" -e IMS_MODELS_DIR=/models -e HF_HOME=/models/hf-cache \
+  -v /srv/ims/models:/models \
+  "${worker_image}" ims-worker --pools "${pools}" --location cloud

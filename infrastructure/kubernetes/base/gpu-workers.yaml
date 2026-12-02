@@ -1,0 +1,108 @@
+# GPU inference workers: one Deployment per pool so training never starves image generation.
+# Workers PULL jobs from the API (no Service, no ingress). Scale replicas to GPU capacity; autoscale on
+# queue depth with KEDA (Prometheus scaler on ims_queue_depth{pool=...}) if available.
+# Model weights are read from a pre-populated, licence-verified PVC (see infrastructure/gpu-workers/README.md).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ims-gpu-worker-image
+  labels: {app: ims-gpu-worker, pool: image, tier: gpu}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: ims-gpu-worker, pool: image}
+  template:
+    metadata:
+      labels: {app: ims-gpu-worker, pool: image, tier: gpu}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9400"
+    spec:
+      terminationGracePeriodSeconds: 600   # let the in-flight job finish (worker drains on SIGTERM)
+      nodeSelector:
+        ims.ai/gpu-pool: image
+      tolerations:
+        - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001}
+      containers:
+        - name: worker
+          image: ims-worker:latest
+          args: ["--pools", "image,edit,cpu", "--location", "cloud"]
+          envFrom:
+            - configMapRef: {name: ims-config}
+          env:
+            - name: IMS_WORKER_TOKEN
+              valueFrom: {secretKeyRef: {name: ims-secrets, key: IMS_WORKER_TOKEN}}
+          ports: [{containerPort: 9400, name: metrics}]
+          resources:
+            requests: {cpu: "4", memory: 32Gi, nvidia.com/gpu: 1}
+            limits: {cpu: "8", memory: 64Gi, nvidia.com/gpu: 1}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: models, mountPath: /models, readOnly: true}
+            - {name: scratch, mountPath: /tmp}
+      volumes:
+        - name: models
+          persistentVolumeClaim: {claimName: ims-models, readOnly: true}
+        - name: scratch
+          emptyDir: {sizeLimit: 50Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ims-gpu-worker-training
+  labels: {app: ims-gpu-worker, pool: training, tier: gpu}
+spec:
+  replicas: 0   # enable when identity-LoRA training is offered; 80GB-class GPUs recommended
+  selector:
+    matchLabels: {app: ims-gpu-worker, pool: training}
+  template:
+    metadata:
+      labels: {app: ims-gpu-worker, pool: training, tier: gpu}
+    spec:
+      terminationGracePeriodSeconds: 1800
+      nodeSelector:
+        ims.ai/gpu-pool: training
+      tolerations:
+        - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001}
+      containers:
+        - name: worker
+          image: ims-worker:latest
+          args: ["--pools", "training", "--location", "cloud"]
+          envFrom:
+            - configMapRef: {name: ims-config}
+          env:
+            - name: IMS_WORKER_TOKEN
+              valueFrom: {secretKeyRef: {name: ims-secrets, key: IMS_WORKER_TOKEN}}
+          resources:
+            requests: {cpu: "8", memory: 64Gi, nvidia.com/gpu: 1}
+            limits: {cpu: "16", memory: 128Gi, nvidia.com/gpu: 1}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: models, mountPath: /models, readOnly: true}
+            - {name: scratch, mountPath: /tmp}
+      volumes:
+        - name: models
+          persistentVolumeClaim: {claimName: ims-models, readOnly: true}
+        - name: scratch
+          emptyDir: {sizeLimit: 200Gi}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ims-models
+spec:
+  accessModes: [ReadOnlyMany]
+  resources:
+    requests: {storage: 500Gi}
+  # storageClassName: set to an RWX/ROX-capable class (e.g. EFS/Filestore/NFS) in the overlay
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ims-gpu-worker-image
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {app: ims-gpu-worker, pool: image}

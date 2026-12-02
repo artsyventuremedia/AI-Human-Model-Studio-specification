@@ -1,0 +1,107 @@
+"""Identity consistency engine.
+
+Identity is preserved by *reference-image conditioning* (IP-Adapter Plus Face on SDXL) plus an optional per-model
+LoRA, never by prompt text alone. Every output is scored for identity similarity; quality_mode=max_identity
+over-generates candidates and keeps the best-scoring ones (quality-based regeneration)."""
+from __future__ import annotations
+
+import logging
+
+from PIL import Image
+
+from ims_ai.common import Output, ProgressFn, noop_progress
+from ims_ai.errors import EngineUnavailable
+
+log = logging.getLogger("ims_ai.identity")
+
+QUALITY_SCALE = {"fast": 0.85, "balanced": 1.0, "max_identity": 1.15}
+OVERSAMPLE = {"fast": 1, "balanced": 1, "max_identity": 2}
+
+
+def ip_scale(identity_strength: float, quality_mode: str) -> float:
+    return max(0.0, min(1.0, identity_strength * QUALITY_SCALE.get(quality_mode, 1.0)))
+
+
+def ensure_ip_adapters(pipe, rt, registry, tasks: tuple[str, ...]) -> list[str]:
+    """Load the IP-Adapters for the given registry tasks onto a pipeline (idempotent)."""
+    entries = [registry.resolve(t) for t in tasks]
+    names = tuple(e.name for e in entries)
+    if getattr(pipe, "_ims_ip", None) == names:
+        return list(names)
+    if getattr(pipe, "_ims_ip", None):
+        pipe.unload_ip_adapter()
+    cfg = [e.install_config for e in entries]
+    pipe.load_ip_adapter([str(e.path) for e in entries], subfolder=[c["subfolder"] for c in cfg],
+                         weight_name=[c["weight_name"] for c in cfg],
+                         image_encoder_folder=cfg[0].get("image_encoder_folder"))
+    pipe._ims_ip = names
+    return list(names)
+
+
+def drop_ip_adapters(pipe) -> None:
+    if getattr(pipe, "_ims_ip", None):
+        pipe.unload_ip_adapter()
+        pipe._ims_ip = None
+
+
+class IdentityEngine:
+    def __init__(self, runtime, registry, generator, pose, scorer):
+        self.rt, self.reg, self.gen, self.pose, self.scorer = runtime, registry, generator, pose, scorer
+
+    def _pipe(self):
+        if not self.gen.is_xl:
+            raise EngineUnavailable("Identity conditioning requires the SDXL base model + IP-Adapter Plus Face")
+        pipe = self.gen.text2img_pipe()
+        ensure_ip_adapters(pipe, self.rt, self.reg, ("identity",))
+        return pipe
+
+    def _with_lora(self, pipe, identity: dict, lora_local_path: str | None):
+        if not lora_local_path:
+            return None
+        name = f"id_{identity.get('model_code', 'model').replace('-', '_')}"
+        pipe.load_lora_weights(lora_local_path, adapter_name=name)
+        pipe.set_adapters([name], adapter_weights=[float(identity.get("lora_scale", 0.8))])
+        return name
+
+    def generate(self, prompt: str, negative: str, references: list[Image.Image], identity: dict, *, width: int,
+                 height: int, steps: int, guidance: float, seed: int | None, n: int, quality_mode: str = "balanced",
+                 pose_preset: str | None = None, lora_local_path: str | None = None, min_similarity: float = 0.72,
+                 progress: ProgressFn = noop_progress) -> tuple[list[Output], list[str]]:
+        if not references:
+            raise EngineUnavailable("No identity reference images supplied")
+        pipe = self._pipe()
+        flags: list[str] = []
+        pipe.set_ip_adapter_scale(ip_scale(float(identity.get("identity_strength", 0.7)), quality_mode))
+        lora = self._with_lora(pipe, identity, lora_local_path)
+        if lora_local_path is None and identity.get("lora_path"):
+            flags.append("lora_not_available_locally")
+        extra = {"ip_adapter_image": [references[:4]]}
+        cn, skeleton, pflags = self.pose.prepare(pose_preset, width, height)
+        flags += pflags
+        run_pipe = pipe
+        if cn is not None:
+            from diffusers import StableDiffusionXLControlNetPipeline
+
+            run_pipe = StableDiffusionXLControlNetPipeline.from_pipe(pipe, controlnet=cn)
+            extra.update(image=skeleton, controlnet_conditioning_scale=0.8)
+        total = min(8, n * OVERSAMPLE.get(quality_mode, 1))
+        try:
+            outs = self.gen.txt2img(prompt, negative, width=width, height=height, steps=steps, guidance=guidance,
+                                    seed=seed, n=total, progress=lambda p, m: progress(p * 0.92, m), pipe=run_pipe,
+                                    **extra)
+        finally:
+            if lora:
+                pipe.unload_lora_weights()
+        progress(0.94, "Scoring identity consistency")
+        for o in outs:
+            o.quality["identity_similarity"] = self.scorer.similarity(o.image, references)
+            sim = o.quality["identity_similarity"]
+            if sim is None:
+                o.quality.setdefault("flags", []).append("identity_unscored")
+            elif sim < min_similarity:
+                o.quality.setdefault("flags", []).append("identity_drift")
+        if total > n:
+            outs.sort(key=lambda o: o.quality.get("identity_similarity") or -1.0, reverse=True)
+            outs = outs[:n]
+            flags.append(f"best_{n}_of_{total}")
+        return outs, flags

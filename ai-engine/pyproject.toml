@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ims-ai"
+version = "0.1.0"
+description = "AI Human Model Studio - self-hosted inference engine (diffusers based)"
+requires-python = ">=3.10"
+dependencies = ["pillow>=10", "numpy>=1.26", "pyyaml>=6"]
+
+[project.scripts]
+ims-models = "ims_ai.install:main"
+
+[project.optional-dependencies]
+# GPU / CPU inference stack. Install torch from the matching index (CUDA 12.x or CPU) first.
+inference = [
+  "torch>=2.3", "diffusers>=0.30", "transformers>=4.44", "accelerate>=0.33", "peft>=0.12",
+  "safetensors>=0.4", "huggingface_hub>=0.24", "opencv-python-headless>=4.9,<5", "scikit-image>=0.22",
+  "rembg>=2.0.56", "onnxruntime>=1.18", "pynvml>=11.5",
+]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+include = ["ims_ai*"]
+
+[tool.setuptools.package-data]
+ims_ai = ["../model-registry/*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

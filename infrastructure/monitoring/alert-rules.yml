@@ -1,0 +1,90 @@
+# Metric names expected from the API (/api/v1/metrics):
+#   ims_queue_depth{pool}                 gauge   queued jobs per pool
+#   ims_workers_online{pool}              gauge   online workers per pool
+#   ims_job_duration_seconds_bucket{pool,job_type,status}  histogram
+#   ims_jobs_total{pool,status}           counter
+#   http_requests_total{status}           counter (prometheus instrumentation)
+#   http_request_duration_seconds_bucket  histogram
+# GPU metrics come from the worker (ims_worker_gpu_*) or from DCGM (DCGM_FI_DEV_*).
+groups:
+  - name: ims-queue
+    rules:
+      - alert: GenerationQueueBacklog
+        expr: ims_queue_depth > 50
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Queue backlog in pool {{ $labels.pool }}"
+          description: "{{ $value }} jobs queued for more than 10 minutes. Scale out GPU workers for this pool."
+
+      - alert: NoWorkersOnlineForPool
+        expr: (ims_workers_online == 0) and on(pool) (ims_queue_depth > 0)
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "No online workers for pool {{ $labels.pool }} while jobs are queued"
+          description: "Jobs in pool {{ $labels.pool }} cannot progress. Check worker health and status_detail in Admin > Workers."
+
+      - alert: HighJobFailureRate
+        expr: |
+          sum by (pool) (rate(ims_jobs_total{status="failed"}[15m]))
+            / clamp_min(sum by (pool) (rate(ims_jobs_total[15m])), 0.001) > 0.2
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 20% of {{ $labels.pool }} jobs are failing"
+
+  - name: ims-api
+    rules:
+      - alert: ApiHighErrorRate
+        expr: |
+          sum(rate(http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(http_requests_total[5m])), 0.001) > 0.05
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "API 5xx rate above 5%"
+
+      - alert: ApiHighLatencyP95
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 2
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "API p95 latency above 2s"
+
+      - alert: ApiDown
+        expr: up{job="ims-api"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "API target {{ $labels.instance }} is down"
+
+  - name: ims-gpu
+    rules:
+      - alert: GpuMemoryNearlyFull
+        expr: |
+          (ims_worker_gpu_memory_used_bytes / ims_worker_gpu_memory_total_bytes > 0.95)
+          or
+          (DCGM_FI_DEV_FB_USED / (DCGM_FI_DEV_FB_USED + DCGM_FI_DEV_FB_FREE) > 0.95)
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "GPU memory above 95% on {{ $labels.instance }}"
+          description: "Risk of OOM. Reduce concurrently loaded pipelines or move pools to separate GPUs."
+
+      - alert: GpuTemperatureHigh
+        expr: DCGM_FI_DEV_GPU_TEMP > 85
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "GPU temperature above 85C on {{ $labels.instance }}"
+
+  - name: ims-host
+    rules:
+      - alert: DiskSpaceLow
+        expr: |
+          (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}) < 0.10
+        for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: "Less than 10% disk free on {{ $labels.instance }} {{ $labels.mountpoint }}"

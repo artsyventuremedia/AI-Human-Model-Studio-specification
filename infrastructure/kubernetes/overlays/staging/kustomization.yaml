@@ -1,0 +1,38 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ims-staging
+resources:
+  - namespace.yaml
+  - ../../base
+patches:
+  - target: {kind: Deployment, name: ims-api}
+    patch: |
+      - op: replace
+        path: /spec/replicas
+        value: 1
+  - target: {kind: HorizontalPodAutoscaler}
+    patch: |
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+  - target: {kind: ConfigMap, name: ims-config}
+    patch: |
+      - op: replace
+        path: /data/IMS_ENVIRONMENT
+        value: production
+      - op: replace
+        path: /data/IMS_PUBLIC_BASE_URL
+        value: https://staging.studio.example.com
+      - op: replace
+        path: /data/IMS_API_URL
+        value: http://ims-api.ims-staging.svc.cluster.local:8000
+images:
+  - name: ims-api
+    newName: registry.example.com/ims/api
+    newTag: staging
+  - name: ims-web
+    newName: registry.example.com/ims/web
+    newTag: staging
+  - name: ims-worker
+    newName: registry.example.com/ims/worker
+    newTag: staging

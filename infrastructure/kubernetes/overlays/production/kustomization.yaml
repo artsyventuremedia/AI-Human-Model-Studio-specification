@@ -1,0 +1,37 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ims
+resources:
+  - namespace.yaml
+  - ../../base
+patches:
+  - target: {kind: Deployment, name: ims-api}
+    patch: |
+      - op: replace
+        path: /spec/replicas
+        value: 3
+  - target: {kind: HorizontalPodAutoscaler, name: ims-api}
+    patch: |
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+  - target: {kind: Deployment, name: ims-gpu-worker-image}
+    patch: |
+      - op: replace
+        path: /spec/replicas
+        value: 2
+  - target: {kind: PersistentVolumeClaim, name: ims-models}
+    patch: |
+      - op: add
+        path: /spec/storageClassName
+        value: models-rox   # replace with your ReadOnlyMany-capable storage class
+images:
+  - name: ims-api
+    newName: registry.example.com/ims/api
+    newTag: "1.0.0"
+  - name: ims-web
+    newName: registry.example.com/ims/web
+    newTag: "1.0.0"
+  - name: ims-worker
+    newName: registry.example.com/ims/worker
+    newTag: "1.0.0"

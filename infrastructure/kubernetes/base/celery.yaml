@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ims-celery-worker
+  labels: {app: ims-celery-worker, tier: app}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: ims-celery-worker}
+  template:
+    metadata:
+      labels: {app: ims-celery-worker, tier: app}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: celery
+          image: ims-api:latest
+          command: ["celery", "-A", "app.tasks.celery_app", "worker", "--loglevel=INFO", "--concurrency=4", "-Q", "default,media,maintenance"]
+          envFrom:
+            - configMapRef: {name: ims-config}
+            - secretRef: {name: ims-secrets}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+---
+# Exactly one beat scheduler.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ims-celery-beat
+  labels: {app: ims-celery-beat, tier: app}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: ims-celery-beat}
+  template:
+    metadata:
+      labels: {app: ims-celery-beat, tier: app}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: beat
+          image: ims-api:latest
+          command: ["celery", "-A", "app.tasks.celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+          envFrom:
+            - configMapRef: {name: ims-config}
+            - secretRef: {name: ims-secrets}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ims-celery-worker
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: ims-celery-worker}
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ims-celery-worker
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: ims-celery-worker}

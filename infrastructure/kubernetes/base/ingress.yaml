@@ -1,0 +1,64 @@
+# Public entry points (ingress-nginx).
+# NOTE: the *-snippet annotations require `allow-snippet-annotations: "true"` (and an appropriate
+# `annotations-risk-level`) in the ingress-nginx controller ConfigMap. If your controller forbids snippets,
+# remove the `ims-agents` Ingress and expose desktop-agent traffic via a separate gateway with equivalent rules.
+#
+# In-cluster GPU workers call ims-api directly over the cluster network; they never use these ingresses.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ims
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    nginx.ingress.kubernetes.io/proxy-body-size: "30m"
+    nginx.ingress.kubernetes.io/limit-rps: "20"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"   # websockets (/api/v1/ws)
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      more_set_headers "Strict-Transport-Security: max-age=63072000; includeSubDomains; preload";
+      more_set_headers "X-Content-Type-Options: nosniff";
+      more_set_headers "X-Frame-Options: DENY";
+      more_set_headers "Referrer-Policy: strict-origin-when-cross-origin";
+    nginx.ingress.kubernetes.io/server-snippet: |
+      location ~ ^/(api/v1/)?metrics$ { return 404; }
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [studio.example.com]
+      secretName: ims-tls
+  rules:
+    - host: studio.example.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend: {service: {name: ims-api, port: {number: 8000}}}
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: ims-web, port: {number: 3000}}}
+---
+# Desktop local agents only: requires "Authorization: Device <id>:<secret>" (validated again by the API).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ims-agents
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    nginx.ingress.kubernetes.io/proxy-body-size: "200m"
+    nginx.ingress.kubernetes.io/limit-rps: "10"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      if ($http_authorization !~* "^Device\s+\S+") { return 403; }
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [studio.example.com]
+      secretName: ims-tls
+  rules:
+    - host: studio.example.com
+      http:
+        paths:
+          - path: /api/v1/workers
+            pathType: Prefix
+            backend: {service: {name: ims-api, port: {number: 8000}}}

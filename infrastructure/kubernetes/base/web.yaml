@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ims-web
+  labels: {app: ims-web, tier: app}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: ims-web}
+  template:
+    metadata:
+      labels: {app: ims-web, tier: app}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: web
+          image: ims-web:latest
+          ports: [{containerPort: 3000, name: http}]
+          env:
+            - {name: INTERNAL_API_URL, value: "http://ims-api:8000"}
+          envFrom:
+            - configMapRef: {name: ims-config}
+          resources:
+            requests: {cpu: 200m, memory: 256Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          readinessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: http}
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ims-web
+spec:
+  selector: {app: ims-web}
+  ports: [{name: http, port: 3000, targetPort: http}]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ims-web
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: ims-web}
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ims-web
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: ims-web}

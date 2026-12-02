@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ims-staging
+  labels:
+    app.kubernetes.io/part-of: ai-human-model-studio
+    pod-security.kubernetes.io/enforce: baseline

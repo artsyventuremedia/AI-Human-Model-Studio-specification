@@ -1,0 +1,33 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 30s
+  external_labels:
+    deployment: ims
+
+rule_files:
+  - /etc/prometheus/alert-rules.yml
+
+# alerting:
+#   alertmanagers:
+#     - static_configs: [{targets: ["alertmanager:9093"]}]
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs: [{targets: ["localhost:9090"]}]
+
+  # FastAPI app: request latency/counters + business gauges (ims_queue_depth, ims_workers_online, ...)
+  - job_name: ims-api
+    metrics_path: /api/v1/metrics
+    static_configs: [{targets: ["api:8000"]}]
+
+  # GPU inference workers expose ims_worker_* metrics on :9400 (compose service names)
+  - job_name: ims-workers
+    static_configs:
+      - targets: ["gpu-worker-image:9400"]
+
+  - job_name: node
+    static_configs: [{targets: ["node-exporter:9100"]}]
+
+  # NVIDIA DCGM exporter (start with: docker compose --profile monitoring-gpu up -d dcgm-exporter)
+  - job_name: dcgm
+    static_configs: [{targets: ["dcgm-exporter:9400"]}]

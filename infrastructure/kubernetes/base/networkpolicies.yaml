@@ -1,0 +1,102 @@
+# Default deny, then open only required paths.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# DNS for everyone
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+# API: ingress from ingress controller, web, gpu workers and prometheus.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-ingress
+spec:
+  podSelector:
+    matchLabels: {app: ims-api}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ingress-nginx}
+        - podSelector: {matchLabels: {app: ims-web}}
+        - podSelector: {matchLabels: {app: ims-gpu-worker}}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+      ports: [{protocol: TCP, port: 8000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web-ingress
+spec:
+  podSelector:
+    matchLabels: {app: ims-web}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ingress-nginx}
+      ports: [{protocol: TCP, port: 3000}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: ims-api}}}]
+      ports: [{protocol: TCP, port: 8000}]
+---
+# API & Celery egress: database, redis, object storage (managed services outside the cluster -> CIDR).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: app-egress-data
+spec:
+  podSelector:
+    matchLabels: {tier: app}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: {cidr: 10.0.0.0/8}   # replace with your managed Postgres/Redis/S3-endpoint CIDRs
+      ports:
+        - {protocol: TCP, port: 5432}
+        - {protocol: TCP, port: 6379}
+        - {protocol: TCP, port: 443}
+        - {protocol: TCP, port: 9000}
+---
+# GPU workers: NO ingress except Prometheus metrics; egress ONLY to the API and object storage.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gpu-workers-isolation
+spec:
+  podSelector:
+    matchLabels: {app: ims-gpu-worker}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+      ports: [{protocol: TCP, port: 9400}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: ims-api}}}]
+      ports: [{protocol: TCP, port: 8000}]
+    - to:
+        - ipBlock: {cidr: 10.0.0.0/8}   # object storage endpoint CIDR (replace)
+      ports:
+        - {protocol: TCP, port: 443}
+        - {protocol: TCP, port: 9000}

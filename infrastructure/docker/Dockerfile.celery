@@ -1,0 +1,13 @@
+# Celery background tasks (thumbnails, retention purge, backups, notifications, stale-job requeue).
+# Reuses the API image; only the command differs. Build the API image first:
+#   docker build -f infrastructure/docker/Dockerfile.api -t ims-api .
+#   docker build -f infrastructure/docker/Dockerfile.celery --build-arg API_IMAGE=ims-api -t ims-celery .
+ARG API_IMAGE=ims-api:latest
+FROM ${API_IMAGE}
+
+USER ims
+HEALTHCHECK --interval=60s --timeout=15s --start-period=30s --retries=3 \
+  CMD celery -A app.tasks.celery_app inspect ping -d "celery@$HOSTNAME" --timeout 10 >/dev/null || exit 1
+
+# Override with: celery -A app.tasks.celery_app beat --loglevel=INFO   (for the scheduler)
+CMD ["celery", "-A", "app.tasks.celery_app", "worker", "--loglevel=INFO", "--concurrency=4", "-Q", "default,media,maintenance"]
