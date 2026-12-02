@@ -1,6 +1,6 @@
 # PROJECT_STATUS
 
-_Last updated: 2026-12-02 · Milestone 3: video module removed (scope change); real generation verified end to end
+_Last updated: 2026-12-02 · Milestone 4: Windows installer built and installation verified; video module removed (scope change); real generation verified end to end
 on CPU; PostgreSQL, browser and backup/restore verified_
 
 **Scope change (2026-12-02):** the product owner removed video generation. All video endpoints, the job type and
@@ -33,7 +33,9 @@ local agent 7, web vitest 18, browser E2E 17, web builds clean.
 | Web unit tests / API client | `vitest` | ✅ 18 / 9 passed |
 | Web type check, lint, builds | `tsc`, `eslint`, `next build` (standalone and export) | ✅ clean |
 | Migrations | upgrade → downgrade → upgrade; `alembic check` | ✅ no drift |
-| Desktop (Tauri) | — | ❌ **not compiled** (no Rust toolchain) |
+| Desktop (Tauri) Rust unit tests | `cargo test` (apps/desktop/src-tauri) | ✅ 6 passed |
+| **Windows installers** | `npx tauri build --bundles nsis,msi` | ✅ `AI Human Model Studio_1.0.0_x64-setup.exe` (3.0 MB) and `…_x64_en-US.msi` (4.0 MB) |
+| **Windows installation test** | silent NSIS install → launch ×3 → screenshot → silent uninstall | ✅ installs per-user, listed in Apps & features, window renders the studio ([screenshot](docs/user-manual/images/desktop-sign-in.png)), uninstalls cleanly |
 | Docker / Kubernetes | syntax only | ❌ **not run** (no Docker) |
 | GPU, SDXL, identity, try-on, LoRA on real weights | — | ❌ **not run** (no NVIDIA GPU) |
 
@@ -79,16 +81,18 @@ These were caught by testing against real systems rather than fakes. Each would 
 | 17–19 | Local, cloud, private GPU; switching | ✅ scheduling logic; real worker process verified (CPU) · ❌ GPU hardware |
 | 20 | Concurrent jobs | ✅ including a PostgreSQL parallel race |
 | 21, 24 | Permissions, tenant isolation, security | ✅ API + browser + route-wide security sweep |
-| 22 | Windows installation | ❌ needs Rust (`scripts/build-desktop.ps1`) |
+| 22 | Windows installation | ✅ installer built and install/launch/uninstall verified (unsigned build) |
 | 23 | Backup & recovery | ✅ drill on PostgreSQL |
 
-**Not declared complete (§33 rule 20):** three items remain. GPU-dependent AI quality (identity, try-on,
-LoRA, SDXL), the Windows installer build, and a Docker deployment.
+**Not declared complete (§33 rule 20):** two items remain. GPU-dependent AI quality (identity, try-on,
+LoRA, SDXL) and a Docker deployment.
 
 ## Known gaps
 1. **No NVIDIA GPU here:** SDXL, IP-Adapter identity conditioning, try-on and LoRA training haven't
    run with real weights. Identity and garment QC thresholds are uncalibrated.
-2. **Desktop app not compiled.** The updater key, endpoint and CSP API origin are placeholders.
+2. **Desktop release hardening:** the installer is **unsigned** (Windows SmartScreen will warn), and the updater
+   public key, update endpoint and CSP API origin (`api.example.com`) are placeholders that must be set to your real
+   domains before distribution.
 3. **Docker Compose and Kubernetes not run.**
 4. **Pose control is prompt-only** until the ControlNet licence is reviewed; no talking-avatar model is bundled.
 5. **Manual-invoice payments only.** Licence classifications are engineering assessments, not legal advice.
@@ -100,6 +104,7 @@ LoRA, SDXL), the Windows installer build, and a Docker deployment.
    * `ims-models install sdxl-base ip-adapter-plus-face-sdxl ip-adapter-plus-sdxl rembg real-esrgan …`.
    * Run `tests/e2e/full_stack_e2e.py --real` there, then extend it to identity, try-on and photoshoot.
    * Calibrate the QC thresholds and benchmark VRAM and latency.
-2. Install Rust and build the installer; test the local agent with a real GPU.
+2. Code-sign the installer, set the real API/updater domains and the updater signing key, then test the local
+   agent with a real GPU.
 3. `docker compose up` on Linux (including ClamAV) and repeat the drill against the containerised stack.
 4. Extend browser E2E to completed-job flows once a GPU worker is available in CI.

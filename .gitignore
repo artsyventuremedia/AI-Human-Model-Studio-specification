@@ -27,3 +27,4 @@ apps/web/playwright-report/
 *.tsbuildinfo
 next-env.d.ts
 tests/e2e/*.log
+apps/desktop/build.log
