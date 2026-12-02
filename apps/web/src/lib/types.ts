@@ -157,6 +157,8 @@ export interface ModelProfile extends Timestamped {
   seed: number | null;
   identity_strength: number;
   has_lora: boolean;
+  auto_train?: boolean;
+  reference_candidates?: number;
   lora_trigger: string | null;
   lora_scale: number;
   current_version: number;

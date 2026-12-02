@@ -215,6 +215,7 @@ class ModelProfile(TenantMixin, Base):
     duplicated_from_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     tags: Mapped[list] = mapped_column(JSONType, default=list)
     is_favorite: Mapped[bool] = mapped_column(Boolean, default=False)
+    auto_train: Mapped[bool] = mapped_column(Boolean, default=True)  # self-training identity (see services/autotrain)
     brand_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("brands.id", ondelete="SET NULL"), index=True)
     identity_report: Mapped[dict] = mapped_column(JSONType, default=dict)  # rolling identity-consistency stats
     references: Mapped[list["ModelIdentityReference"]] = relationship(back_populates="model", cascade="all, delete-orphan",

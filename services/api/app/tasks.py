@@ -44,6 +44,7 @@ try:
         "expire-sessions": {"task": "app.tasks.expire_sessions", "schedule": crontab(minute=30, hour=3)},
         "renew-subscriptions": {"task": "app.tasks.renew_subscriptions", "schedule": crontab(minute=0, hour=1)},
         "nightly-backup": {"task": "app.tasks.scheduled_backup", "schedule": crontab(minute=0, hour=2)},
+        "auto-train-identities": {"task": "app.tasks.auto_train_identities", "schedule": crontab(minute=20)},
     }
     task = celery_app.task
 except ImportError:  # pragma: no cover - celery optional in dev/test
@@ -176,3 +177,14 @@ def enqueue_backup(backup_id: str) -> None:
         run_backup.delay(backup_id)
     else:  # dev/test: run in a background thread so the request returns immediately
         threading.Thread(target=run_backup, args=(backup_id,), daemon=True).start()
+
+
+@task(name="app.tasks.auto_train_identities")
+def auto_train_identities() -> dict:
+    """Hourly: let every eligible model train (or retrain) itself."""
+    from app.services import autotrain
+
+    with SessionLocal() as db:
+        out = autotrain.sweep(db)
+        db.commit()
+        return out

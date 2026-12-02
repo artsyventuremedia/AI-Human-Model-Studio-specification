@@ -37,7 +37,7 @@ from app.schemas import (
     SaveModelIn,
     TrainLoraIn,
 )
-from app.services import identity, jobs, presets
+from app.services import autotrain, identity, jobs, presets
 from app.services.audit import audit
 from app.services.prompts import build_prompt
 from app.services.uploads import save_document_upload, save_image_upload
@@ -172,6 +172,7 @@ def save_model(body: SaveModelIn, request: Request, user: User = Depends(studio)
     audit(db, user.id, "model.create", m, request, model_code=m.model_code)
     db.commit()
     db.refresh(m)
+    _auto(db, m.id)
     return S.model_profile(m, detail=True)
 
 
@@ -216,11 +217,13 @@ def update_model(model_id: uuid.UUID, body: ModelUpdateIn, request: Request, use
             raise HTTPException(422, {"error": "content_policy", "reasons": v.reasons})
     for k, val in data.items():
         setattr(m, k, val)
-    if set(data) - {"is_favorite", "tags"}:
+    if set(data) - {"is_favorite", "tags", "auto_train"}:
         identity.bump_version(db, m, user, body.note or "Updated " + ", ".join(data))
     audit(db, user.id, "model.update", m, request, fields=list(data))
     db.commit()
     db.refresh(m)
+    if data.get("auto_train"):
+        _auto(db, m.id)
     return S.model_profile(m, detail=True)
 
 
@@ -242,6 +245,7 @@ def restore_version(model_id: uuid.UUID, version: int, user: User = Depends(stud
     identity.bump_version(db, m, user, f"Restored from version {version}")
     db.commit()
     db.refresh(m)
+    _auto(db, m.id)
     return S.model_profile(m, detail=True)
 
 
@@ -309,6 +313,7 @@ def add_reference_from_image(model_id: uuid.UUID, body: ReferenceFromImageIn, us
     identity.bump_version(db, m, user, f"Added {body.view}/{body.expression} reference")
     db.commit()
     db.refresh(m)
+    _auto(db, m.id)
     return S.model_profile(m, detail=True)
 
 
@@ -331,6 +336,7 @@ def upload_reference(model_id: uuid.UUID, request: Request, file: UploadFile = F
     audit(db, user.id, "model.reference_upload", m, request, real_person=real_person, consent_id=consent_id)
     db.commit()
     db.refresh(m)
+    _auto(db, m.id)
     return S.model_profile(m, detail=True)
 
 
@@ -351,6 +357,8 @@ def update_reference(model_id: uuid.UUID, ref_id: uuid.UUID, approved: bool | No
     identity.bump_version(db, m, user, "Updated identity references")
     db.commit()
     db.refresh(m)
+    if approved or is_primary:
+        _auto(db, m.id)
     return S.model_profile(m, detail=True)
 
 
@@ -425,22 +433,30 @@ def model_images(model_id: uuid.UUID, limit: int = Query(100, le=500), offset: i
 def train_lora(model_id: uuid.UUID, body: TrainLoraIn, request: Request, user: User = Depends(require("studio:use", "training:use")),
                db: Session = Depends(get_db)):
     m = get_owned(db, ModelProfile, model_id, user)
-    identity.assert_model_usable(db, m)
-    refs = [r for r in m.references if r.approved]
-    if len(refs) < 4:
-        raise HTTPException(409, "LoRA training needs at least 4 approved reference images (generate a reference set first)")
-    trigger = body.trigger_word or f"hm_{m.model_code[3:].lower()}"
-    gj = jobs.enqueue(db, user, JobType.lora_training, prompt=f"photo of {trigger} person", model_id=m.id,
-                      inputs={"reference_keys": [r.storage_key for r in refs]},
-                      extra={"steps": body.steps, "rank": body.rank, "learning_rate": body.learning_rate,
-                             "trigger_word": trigger, "gender": m.gender.value}, num_images=0, priority=8, commit=False)
-    t = ModelTrainingJob(model_id=m.id, generation_job_id=gj.id, steps=body.steps, rank=body.rank,
-                         learning_rate=body.learning_rate, trigger_word=trigger)
-    db.add(t)
+    t = autotrain.start_training(db, m, user, steps=body.steps, rank=body.rank, learning_rate=body.learning_rate,
+                                 trigger_word=body.trigger_word)
     audit(db, user.id, "model.train_lora", m, request, steps=body.steps)
     db.commit()
+    gj = db.get(GenerationJob, t.generation_job_id)
     jobs.notify_workers(gj)
     return {"training_job_id": str(t.id), "job": S.job(gj)}
+
+
+def _auto(db: Session, model_id: uuid.UUID) -> None:
+    """Self-training hook: re-evaluate after references change (never fails the user's request)."""
+    try:
+        if autotrain.maybe_auto_train(db, model_id) == "training queued":
+            db.commit()
+            from sqlalchemy import select as _select
+
+            gj = db.scalar(_select(GenerationJob).join(ModelTrainingJob, ModelTrainingJob.generation_job_id == GenerationJob.id)
+                           .where(ModelTrainingJob.model_id == model_id).order_by(GenerationJob.created_at.desc()))
+            if gj:
+                jobs.notify_workers(gj)
+        else:
+            db.commit()
+    except Exception:  # noqa: BLE001
+        db.rollback()
 
 
 @router.get("/models/{model_id}/training")
@@ -449,6 +465,7 @@ def list_training(model_id: uuid.UUID, user: User = Depends(studio), db: Session
     rows = db.scalars(select(ModelTrainingJob).where(ModelTrainingJob.model_id == m.id)
                       .order_by(ModelTrainingJob.created_at.desc())).all()
     return [{"id": str(t.id), "status": t.status.value, "steps": t.steps, "rank": t.rank, "trigger_word": t.trigger_word,
+             "trigger": (t.metrics or {}).get("trigger", "manual"), "reference_count": (t.metrics or {}).get("reference_count"),
              "generation_job_id": str(t.generation_job_id) if t.generation_job_id else None, "metrics": t.metrics,
              "created_at": t.created_at.isoformat()} for t in rows]
 

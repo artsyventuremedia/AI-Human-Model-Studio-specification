@@ -325,6 +325,13 @@ def upload_result(job_id: uuid.UUID, file: UploadFile = File(...), meta: str = F
     edit = db.scalar(select(ImageEdit).where(ImageEdit.job_id == job.id))
     if edit and edit.result_image_id is None:
         edit.result_image_id = img.id
+    if job.model_id and job.job_type in (JobType.identity, JobType.photoshoot) and extra.get("purpose") != "reference_set":
+        from app.services import autotrain
+
+        mp = db.get(ModelProfile, job.model_id)
+        if mp is not None:
+            autotrain.propose_candidate(db, mp, storage_key=key, image_id=img.id, quality=quality,
+                                        view=extra.get("view") or "front")
     sim = quality.get("identity_similarity")
     # Low-confidence scores (face too small to compare reliably) are kept on the asset but excluded from the report.
     if sim is not None and job.model_id and quality.get("identity_confidence") != "low":
@@ -348,7 +355,7 @@ def _finish_related(db: Session, job: GenerationJob, success: bool) -> None:
         t = db.scalar(select(ModelTrainingJob).where(ModelTrainingJob.generation_job_id == job.id))
         if t:
             t.status = job.status
-            t.metrics = (job.result or {}).get("metrics", {})
+            t.metrics = {**(t.metrics or {}), **((job.result or {}).get("metrics", {}))}
             lora_key = (job.result or {}).get("lora_key")
             if success and lora_key:
                 t.output_path = lora_key

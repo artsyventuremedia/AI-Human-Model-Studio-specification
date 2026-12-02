@@ -127,6 +127,7 @@ class ModelUpdateIn(BaseModel):
     lora_scale: float | None = Field(default=None, ge=0.0, le=1.5)
     tags: list[str] | None = None
     is_favorite: bool | None = None
+    auto_train: bool | None = None
     note: str = ""
 
 

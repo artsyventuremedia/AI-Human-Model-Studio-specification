@@ -33,7 +33,8 @@ from app.services.uploads import save_image_upload
 router = APIRouter(tags=["organizations"])
 
 POLICY_KEYS = {"daily_generation_quota", "storage_quota_mb", "allowed_execution_modes", "default_execution_mode",
-               "retention_days", "require_mfa", "allow_real_person_references", "credit_metering"}
+               "retention_days", "require_mfa", "allow_real_person_references", "credit_metering", "auto_train_identity",
+               "auto_train_min_references", "auto_train_retrain_delta", "auto_curate_references"}
 
 
 class OrgIn(BaseModel):

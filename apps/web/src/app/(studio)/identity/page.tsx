@@ -194,13 +194,37 @@ function IdentityReport({ model }: { model: ModelProfile }) {
 
 function Training({ model }: { model: ModelProfile }) {
   const [form, setForm] = useState({ steps: 1200, rank: 16, learning_rate: 0.0001, trigger_word: "" });
-  const { data: history } = useApi<{ id: string; status: string; steps: number; rank: number; trigger_word: string; generation_job_id: string | null; created_at: string; metrics: Record<string, unknown> }[]>(`/models/${model.id}/training`, undefined, { refetchInterval: 10_000 });
+  const { data: history } = useApi<{ id: string; status: string; steps: number; rank: number; trigger_word: string; trigger?: string; reference_count?: number | null; generation_job_id: string | null; created_at: string; metrics: Record<string, unknown> }[]>(`/models/${model.id}/training`, undefined, { refetchInterval: 10_000 });
   const approved = (model.references ?? []).filter((r) => r.approved).length;
+  const lastTrained = history?.find((t) => t.status === "succeeded")?.reference_count ?? null;
+  const selfTrain = useAction((on: boolean) => api.patch(`/models/${model.id}`, { auto_train: on }), {
+    invalidate: [`/models/${model.id}`, `/models/${model.id}/training`],
+    success: "Self-training setting saved",
+  });
+  const selfStatus = !model.auto_train
+    ? "Off - train manually below."
+    : approved < 4
+      ? `Waiting for references: ${approved}/4 approved. Approve candidates in the References tab.`
+      : history?.some((t) => t.status === "queued" || t.status === "running")
+        ? "Training queued/running (needs a GPU worker in the training pool)."
+        : lastTrained !== null
+          ? `Up to date: ${Math.max(0, approved - lastTrained)}/4 new approved references since the last training.`
+          : "Will train automatically.";
   const train = useAction(() => api.post(`/models/${model.id}/train`, { ...form, trigger_word: form.trigger_word || null }), { invalidate: [`/models/${model.id}/training`], success: "LoRA training queued (training pool)" });
   return (
     <div className="grid gap-6 lg:grid-cols-2">
+      <Card className="lg:col-span-2">
+        <CardHeader title={<span className="flex items-center gap-2"><Sparkles className="size-4" /> Trains itself</span>}
+          description="When the model has 4+ approved references it trains its own identity adapter automatically, and retrains after 4 more are approved. Strong new images are proposed as reference candidates for your approval - nothing is used for training without your approval."
+          actions={<Switch checked={!!model.auto_train} disabled={selfTrain.isPending} onCheckedChange={(v) => selfTrain.mutate(v)} aria-label="Trains itself" />} />
+        <CardBody className="flex flex-wrap items-center gap-3 text-sm">
+          <Badge tone={model.auto_train ? "success" : "default"}>{model.auto_train ? "On" : "Off"}</Badge>
+          <span className="text-muted-foreground">{selfStatus}</span>
+          {!!model.reference_candidates && <Badge tone="warning">{model.reference_candidates} candidate{model.reference_candidates === 1 ? "" : "s"} awaiting approval</Badge>}
+        </CardBody>
+      </Card>
       <Card>
-        <CardHeader title={<span className="flex items-center gap-2"><GraduationCap className="size-4" /> Train identity LoRA (optional)</span>} description={`Uses ${approved} approved references (minimum 4). Costs 50 credits; runs in the dedicated training pool.`} />
+        <CardHeader title={<span className="flex items-center gap-2"><GraduationCap className="size-4" /> Train identity LoRA now</span>} description={`Uses ${approved} approved references (minimum 4). Costs 50 credits; runs in the dedicated training pool.`} />
         <CardBody className="space-y-3">
           <Range label="Steps" min={200} max={6000} step={100} value={form.steps} onChange={(v) => setForm({ ...form, steps: v })} />
           <Range label="Rank" min={4} max={128} step={4} value={form.rank} onChange={(v) => setForm({ ...form, rank: v })} />
@@ -215,7 +239,7 @@ function Training({ model }: { model: ModelProfile }) {
           {!history?.length && <p className="text-sm text-muted-foreground">No training runs.</p>}
           {history?.map((t) => (
             <div key={t.id} className="flex items-center justify-between rounded-lg border border-border p-3 text-sm">
-              <div><p className="font-medium">{t.trigger_word}</p><p className="text-xs text-muted-foreground">{t.steps} steps · rank {t.rank} · {timeAgo(t.created_at)}</p></div>
+              <div><p className="font-medium">{t.trigger_word} {t.trigger === "auto" && <Badge tone="info">auto</Badge>}</p><p className="text-xs text-muted-foreground">{t.steps} steps · rank {t.rank}{t.reference_count ? ` · ${t.reference_count} references` : ""} · {timeAgo(t.created_at)}</p></div>
               <StatusBadge status={t.status} />
             </div>
           ))}
@@ -293,6 +317,8 @@ export default function IdentityStudioPage() {
             <div className="flex gap-2">
               <StatusBadge status={model.status} />
               {model.has_lora && <Badge tone="info">LoRA: {model.lora_trigger}</Badge>}
+              {model.auto_train && <Badge tone="success">Trains itself</Badge>}
+              {!!model.reference_candidates && <Badge tone="warning">{model.reference_candidates} to review</Badge>}
               <Button size="sm" variant="outline" onClick={() => router.push(`/models/edit?id=${model.id}`)}>Customize</Button>
               <Button size="sm" variant="outline" onClick={() => router.push(`/photoshoot?model=${model.id}`)}>Photoshoot</Button>
             </div>
