@@ -28,7 +28,7 @@ _ATTRIBUTE_TEMPLATES: list[tuple[str, str]] = [
 ]
 
 
-TOKEN_BUDGET = 75  # CLIP context is 77 incl. BOS/EOS
+TOKEN_BUDGET = 68  # CLIP context is 77 incl. BOS/EOS; margin because the estimate can undercount real BPE tokens
 
 
 def estimate_tokens(text: str) -> int:
@@ -83,7 +83,7 @@ def build_prompt(
     elif a.get("background"):
         ranked.append((6, f"{a['background'].replace('_', ' ')} background"))
     for i, phrase in enumerate(x.strip() for x in category_template.split(",") if x.strip()):
-        ranked.append((3.9 if i == 0 else 5 + i / 10, phrase))  # leading category phrase defines the look
+        ranked.append((2.9 if i == 0 else 5 + i / 10, phrase))  # leading category phrase defines the look: rank it above fine appearance details
     for i, (key, table) in enumerate((
         ("pose", presets.POSES), ("framing", presets.FRAMINGS), ("lighting", presets.LIGHTING),
         ("camera_angle", presets.CAMERA_ANGLES), ("lens", presets.LENSES), ("depth_of_field", presets.DEPTH_OF_FIELD),

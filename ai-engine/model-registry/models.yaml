@@ -317,7 +317,7 @@ models:
     reviewed_by: null
     supported_tasks: [safety]
     hardware: {min_vram_gb: 1, recommended_vram_gb: 1, cpu_ok: true}
-    checksum_sha256: null
+    checksum_sha256: b346797854e556c0ee7ccf789119404b67143beff76cb08628a3d9549ea94ec8
     install_config:
       allow_patterns: ["config.json", "preprocessor_config.json", "model.safetensors"]
 

@@ -31,3 +31,4 @@ apps/desktop/build.log
 infrastructure/nginx/certs/*.pem
 tests/gpu/results/
 .venv-gpu/
+.worker-logs/
