@@ -1,0 +1,29 @@
+[
+  {
+    "pose": "arms_crossed",
+    "flags": [
+      "pose_controlnet:arms_crossed",
+      "identity_drift"
+    ],
+    "identity_similarity": 0.605052649974823,
+    "seconds": 315.6
+  },
+  {
+    "pose": "hands_on_hips",
+    "flags": [
+      "pose_controlnet:hands_on_hips",
+      "identity_drift"
+    ],
+    "identity_similarity": 0.5953516960144043,
+    "seconds": 339.0
+  },
+  {
+    "pose": "walking",
+    "flags": [
+      "pose_controlnet:walking",
+      "identity_drift"
+    ],
+    "identity_similarity": 0.6541017293930054,
+    "seconds": 356.7
+  }
+]

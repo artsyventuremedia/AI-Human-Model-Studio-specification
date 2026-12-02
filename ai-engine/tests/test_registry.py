@@ -23,7 +23,8 @@ def restricted_entry():
                       commercial_use="restricted", approved=False)
 
 
-@pytest.mark.parametrize("name", ["insightface-antelopev2", "idm-vton", "ootdiffusion", "catvton"])
+@pytest.mark.parametrize("name", ["insightface-antelopev2", "idm-vton", "ootdiffusion", "catvton",
+                                  "controlnet-openpose-sdxl-thibaud", "openpose-annotators-cmu"])
 def test_non_commercial_models_are_never_deployable(name):
     e = Registry().by_name(name)
     ok, why = e.deployable(ack_restricted=True)
@@ -32,7 +33,12 @@ def test_non_commercial_models_are_never_deployable(name):
 
 def test_review_required_and_restricted_gating(monkeypatch):
     reg = Registry()
-    assert not reg.by_name("controlnet-openpose-sdxl").deployable(True)[0]
+    from ims_ai.registry import ModelEntry
+
+    unreviewed = ModelEntry(name="u", task="t", source="o/m", license="x", commercial_use="review_required",
+                            approved=True)
+    assert not unreviewed.deployable(True)[0]
+    assert reg.by_name("controlnet-openpose-sdxl").deployable(True)[0]  # xinsir, Apache-2.0
     r = restricted_entry()
     assert not r.deployable(False)[0]
     r.approved = True

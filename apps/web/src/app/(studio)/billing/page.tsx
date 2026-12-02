@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Coins, CreditCard, HardDrive } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Badge, Button, Card, CardBody, CardHeader, PageHeader, Select, Spinner, Stat } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { toast, useAction, useApi } from "@/lib/hooks";
@@ -13,6 +13,14 @@ interface Summary {
   plan: string; credit_balance: number; can_manage: boolean; storage_bytes: number; storage_quota_mb: number | null;
   subscription: { plan: string; billing_cycle: string; status: string; current_period_end: string | null; monthly_credits: number } | null;
   usage_this_month: { kind: string; units: number; credits: number; gpu_seconds: number }[];
+  provider?: "manual" | "stripe"; has_billing_account?: boolean;
+}
+interface CheckoutResponse { transaction_id: string; status: string; message?: string; checkout_url?: string }
+
+/** Stripe-hosted checkout/portal: card data never touches this app. */
+function goToStripe(url: string) {
+  if (!/^https:\/\/(checkout|billing)\.stripe\.com\//.test(url)) throw new Error("Unexpected payment URL");
+  window.location.assign(url);
 }
 interface Tx { id: string; kind: string; description: string; amount_cents: number; currency: string; credits: number; status: string; created_at: string }
 
@@ -46,8 +54,22 @@ export default function BillingPage() {
   const { data: usage } = useApi<{ day: string; kind: string; units: number; gpu_seconds: number }[]>("/billing/usage", { days });
   const { data: txs } = useApi<Tx[]>("/billing/transactions");
   const [cycle, setCycle] = useState<"monthly" | "annual">("monthly");
-  const subscribe = useAction((plan: string) => api.post<{ message: string }>("/billing/subscribe", { plan, billing_cycle: cycle }), { invalidate: ["/billing"], onSuccess: (r) => toast.info("Invoice created", r.message) });
-  const credits = useAction((pack: string) => api.post("/billing/credits", { pack }), { invalidate: ["/billing"], onSuccess: () => toast.info("Credit purchase pending", "Credits are added when payment is confirmed.") });
+  const subscribe = useAction((plan: string) => api.post<CheckoutResponse>("/billing/subscribe", { plan, billing_cycle: cycle }), {
+    invalidate: ["/billing"],
+    onSuccess: (r) => (r.checkout_url ? goToStripe(r.checkout_url) : toast.info("Invoice created", r.message ?? "")),
+  });
+  const credits = useAction((pack: string) => api.post<CheckoutResponse>("/billing/credits", { pack }), {
+    invalidate: ["/billing"],
+    onSuccess: (r) => (r.checkout_url ? goToStripe(r.checkout_url) : toast.info("Credit purchase pending", "Credits are added when payment is confirmed.")),
+  });
+  const portal = useAction(() => api.post<{ url: string }>("/billing/portal"), { onSuccess: (r) => goToStripe(r.url) });
+  // Returning from Stripe Checkout: payment is confirmed by the signed webhook, which may land a few seconds later.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("checkout");
+    if (q === "success") toast.success("Payment received", "Your plan or credits update as soon as Stripe confirms the payment.");
+    if (q === "cancelled") toast.info("Checkout cancelled", "No charge was made.");
+    if (q) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
   if (isLoading || !s) return <Spinner />;
   const editions = (plans ?? []).filter((p): p is Plan => "id" in p);
   const packs = (plans ?? []).find((p): p is { credit_packs: Record<string, { credits: number; price_cents: number }> } => "credit_packs" in p)?.credit_packs ?? {};
@@ -61,6 +83,12 @@ export default function BillingPage() {
         <Stat label="GPU seconds (month)" value={s.usage_this_month.reduce((a, u) => a + u.gpu_seconds, 0).toFixed(0)} />
       </div>
       {!s.can_manage && <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">Only organisation owners/admins can change plans or buy credits.</p>}
+      {s.provider === "stripe" && s.can_manage && (
+        <div className="flex items-center justify-between rounded-lg border p-3 text-sm">
+          <span className="text-muted-foreground">Payments are processed securely by Stripe. Update your card, download invoices or cancel in the billing portal.</span>
+          <Button variant="outline" disabled={!s.has_billing_account || portal.isPending} loading={portal.isPending} onClick={() => portal.mutate(undefined)}>Manage billing</Button>
+        </div>
+      )}
       <Card>
         <CardHeader title="Editions" actions={<Select value={cycle} onChange={(e) => setCycle(e.target.value as typeof cycle)} options={[{ value: "monthly", label: "Monthly" }, { value: "annual", label: "Annual" }]} />} />
         <CardBody className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">

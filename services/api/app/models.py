@@ -166,6 +166,8 @@ class Subscription(TimestampMixin, Base):
     monthly_credits: Mapped[int] = mapped_column(Integer, default=0)
     seats: Mapped[int] = mapped_column(Integer, default=1)
     features: Mapped[list] = mapped_column(JSONType, default=list)
+    provider: Mapped[str] = mapped_column(String(20), default="manual")  # manual | stripe
+    provider_subscription_id: Mapped[str | None] = mapped_column(String(100), index=True)
     status: Mapped[str] = mapped_column(String(20), default="active")
     daily_generation_quota: Mapped[int | None] = mapped_column(Integer)
     storage_quota_mb: Mapped[int | None] = mapped_column(Integer)
@@ -599,6 +601,7 @@ class Organization(TimestampMixin, Base):
     plan: Mapped[str] = mapped_column(String(30), default="creator")  # creator | professional | business | enterprise
     is_suspended: Mapped[bool] = mapped_column(Boolean, default=False)
     credit_balance: Mapped[int] = mapped_column(Integer, default=0)
+    billing_customer_id: Mapped[str | None] = mapped_column(String(100), index=True)  # e.g. Stripe customer cus_...
     # Org policies: daily_generation_quota, storage_quota_mb, allowed_execution_modes, retention_days, require_mfa,
     # allow_real_person_references ...
     policies: Mapped[dict] = mapped_column(JSONType, default=dict)
@@ -746,3 +749,15 @@ class ContentReport(TimestampMixin, Base):
     details: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(20), default="open", index=True)  # open | actioned | dismissed
     resolution: Mapped[str] = mapped_column(Text, default="")
+
+
+class PaymentEvent(TimestampMixin, Base):
+    """Processed payment-provider webhook events (idempotency: each provider event is applied exactly once)."""
+
+    __tablename__ = "payment_events"
+    provider: Mapped[str] = mapped_column(String(20))
+    event_id: Mapped[str] = mapped_column(String(100))
+    event_type: Mapped[str] = mapped_column(String(80))
+    org_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("organizations.id", ondelete="SET NULL"), index=True)
+    outcome: Mapped[str] = mapped_column(String(200), default="")
+    __table_args__ = (UniqueConstraint("provider", "event_id", name="uq_payment_event"),)

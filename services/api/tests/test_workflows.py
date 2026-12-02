@@ -296,3 +296,14 @@ def test_model_favourite_identity_report_and_review_status(user, worker):
     assert "identity_report" in r.json()
     img = job["images"][0]["id"]
     assert user.patch(f"/assets/images/{img}", json={"review_status": "approved"}).json()["review_status"] == "approved"
+
+
+def test_low_confidence_identity_scores_excluded_from_report(user, worker):
+    m, _ = create_model(user, worker)
+    user.post(f"/models/{m['id']}/generate", json={"pose": "walking", "settings": {"num_images": 1}})
+    worker.drain(quality={"identity_similarity": 0.55, "identity_confidence": "low", "face_px": 60,
+                          "flags": ["identity_low_confidence"]})
+    user.post(f"/models/{m['id']}/generate", json={"settings": {"num_images": 1}})
+    worker.drain(quality={"identity_similarity": 0.81, "face_px": 140})
+    rep = user.get(f"/models/{m['id']}").json()["identity_report"]
+    assert rep["count"] == 1 and rep["mean_similarity"] == 0.81  # the low-confidence 0.55 did not drag it down

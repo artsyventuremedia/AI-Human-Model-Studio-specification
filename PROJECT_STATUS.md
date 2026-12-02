@@ -1,7 +1,7 @@
 # PROJECT_STATUS
 
-_Last updated: 2026-12-02 · Milestone 5: Docker deployment verified; identity consistency and virtual try-on
-verified on real weights (CPU); try-on pipeline and QC fixed_
+_Last updated: 2026-12-02 · Milestone 6: Stripe payments; licensed pose control verified on real weights; legal
+draft for model licences. Milestone 5: Docker deployment; identity and try-on on real weights._
 
 **Scope change (2026-12-02):** the product owner removed video generation (migration `0002` drops `video_jobs` and
 deletes video data).
@@ -35,6 +35,8 @@ deletes video data).
 | Web unit / API client / type check / lint / builds | vitest, tsc, eslint, next build | ✅ 18 / 9 / clean / clean / both modes |
 | Migrations | upgrade → downgrade → upgrade; `alembic check` | ✅ no drift |
 | Windows installers + install test | `tauri build`; silent install → launch → uninstall | ✅ NSIS + MSI; app renders; clean uninstall (unsigned) |
+| **Pose control, real weights** | `tests/ai-quality/pose_verify.py` | ✅ code-drawn skeletons + ControlNet v1.1 OpenPose; arms-crossed exact, hands-on-hips and walking partial; identity kept ([sheet](tests/ai-quality/identity_tryon/pose_sheet.png)) |
+| **Stripe payments** | `services/api/tests/test_stripe.py` (mock Stripe API) | ✅ Checkout, signed webhooks (bad signature and replay rejected), exactly-once settlement, renewal credits, failed-payment notice, cancellation, Customer Portal. **Not yet run against live Stripe** (needs your keys) |
 | **SDXL, LoRA training** | `tests/gpu/run_gpu_acceptance.sh` | ❌ **not run: needs an NVIDIA GPU** (LoRA training is CUDA-only by design) |
 | Kubernetes | syntax only | ❌ not run (no cluster) |
 
@@ -67,7 +69,7 @@ hydration spinner, the outpaint crash and CLIP prompt truncation (see git histor
 | 4–5 | Customize appearance, save identity | ✅ |
 | **6** | **Same identity in different environments** | ✅ **real weights**: same person across 3 scenes; measurable gain vs baseline |
 | **7** | **Change clothing, keep identity** | ✅ **real weights**: try-on with face untouched and identity preserved |
-| 8–9 | Multiple poses / batch photoshoots | ✅ orchestration; pose is prompt-guided (ControlNet licence pending) |
+| 8–9 | Multiple poses / batch photoshoots | ✅ licensed pose ControlNet (Apache-2.0 SDXL / OpenRAIL-M SD 1.5) with code-drawn skeletons, verified on real weights |
 | **10–11** | **Upload products / product visualisation** | ✅ browser upload + **real try-on** with garment QC |
 | 12 | Edit images | ✅ real inpaint, outpaint, upscale, relight, variation, remove-object, restore |
 | 13–14 | Influencers, brand ambassadors | ✅ |
@@ -90,9 +92,12 @@ provide:
 2. **QC thresholds are provisional:** identity 0.72, ΔE 12 and texture 0.85, from small samples. The Haar face
    detector misses small or cropped faces, so a stronger commercially licensed detector is recommended.
 3. **Desktop installer is unsigned.** The API and updater domains are placeholders.
-4. **Pose control is prompt-only** until the ControlNet OpenPose licence is reviewed.
-5. **Manual-invoice payments only.** Licence classifications (including the cloth-parsing training data) need a
-   legal review.
+4. **Pose adherence varies by pose:** frontal walking is weak. Poses from user photos need a commercially licensed
+   estimator such as MediaPipe; the CMU-derived detectors are prohibited.
+5. **Stripe** is implemented and mock-tested; it goes live once you create the Prices and webhook and set your keys
+   (`docs/deployment/README.md` §9). Licences need a legal review: see the draft at
+   `docs/legal/DRAFT-acceptable-use-ai-models.md`. The SDXL/SD licences **require** their use restrictions in your
+   Terms of Service.
 6. **Kubernetes manifests** are untested on a cluster.
 
 ## Next tasks

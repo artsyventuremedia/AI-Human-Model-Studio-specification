@@ -84,3 +84,20 @@ blur (0.598) all fail on texture **and** colour.
 
 `tests/gpu/run_gpu_acceptance.sh` runs all of the above on the production SDXL stack, plus LoRA training, on any
 NVIDIA host.
+
+---
+
+# Pose control: real weights (CPU, SD 1.5 + ControlNet v1.1 OpenPose + IP-Adapter identity)
+
+Script: `tests/ai-quality/pose_verify.py`. The skeletons are drawn in code (`ims_ai/skeletons.py`); no pose
+estimator or CMU weights are involved. See [`pose_sheet.png`](identity_tryon/pose_sheet.png).
+
+| Pose | Pose followed | Same identity (visual) | Face size | Score |
+|---|---|---|---|---|
+| Arms crossed | ✅ exact | ✅ | 64 px | 0.605, now flagged *low confidence* |
+| Hands on hips | ◐ hands at the hips (in pockets) | ✅ | 64 px | 0.595, low confidence |
+| Walking | ◐ subtle stride; a frontal walk barely differs from standing in 2D | ✅ | 60 px | 0.654, low confidence |
+
+**Finding:** full-body shots make faces too small (about 60 px) for a reliable CLIP face-crop score. These were
+false `identity_drift` alarms. Faces under 80 px are now flagged `identity_low_confidence` and excluded from the
+model's rolling identity report. Portraits (98 px or more) are still scored and gated.

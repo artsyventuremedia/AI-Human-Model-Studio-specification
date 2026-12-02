@@ -326,7 +326,8 @@ def upload_result(job_id: uuid.UUID, file: UploadFile = File(...), meta: str = F
     if edit and edit.result_image_id is None:
         edit.result_image_id = img.id
     sim = quality.get("identity_similarity")
-    if sim is not None and job.model_id:
+    # Low-confidence scores (face too small to compare reliably) are kept on the asset but excluded from the report.
+    if sim is not None and job.model_id and quality.get("identity_confidence") != "low":
         mp = db.get(ModelProfile, job.model_id)
         if mp:
             _update_identity_report(mp, float(sim), float(get_config(db, "qc.identity_min_similarity", 0.72)))

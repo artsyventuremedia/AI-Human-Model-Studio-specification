@@ -119,3 +119,30 @@ git pull && docker compose build && docker compose up -d migrate && docker compo
 ```
 
 Migrations are forward-only in production. Take a backup first.
+
+## 9. Payments (Stripe)
+
+Billing defaults to **manual invoices**: admins mark them paid under *Admin → Billing*. To take card payments:
+
+1. In the Stripe Dashboard, create a **recurring Price** for each plan and cycle (creator, professional and
+   business; monthly and annual), plus a **one-time Price** for each credit pack (small, medium, large). The
+   amounts should match `EDITIONS` and `CREDIT_PACKS` in `services/api/app/api/billing.py`.
+2. Add a webhook endpoint `https://<your-domain>/api/v1/billing/webhooks/stripe` with these events:
+   `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.deleted`.
+3. Set `IMS_PAYMENT_PROVIDER=stripe`, `IMS_STRIPE_SECRET_KEY`, `IMS_STRIPE_WEBHOOK_SECRET` and the
+   `IMS_STRIPE_PRICES` JSON in `.env`, then run `docker compose up -d`.
+4. Enable the **Customer Portal** in Stripe (Settings → Billing → Customer portal) so owners can manage their card,
+   invoices and cancellation.
+5. Test end to end with Stripe **test mode** keys and card `4242 4242 4242 4242`, then switch to live keys.
+
+**How it works:**
+- **Checkout:** customers pay on Stripe-hosted Checkout, so no card data reaches this platform.
+- **Webhooks:** every webhook is verified with HMAC-SHA256 and a 5-minute replay window, then applied
+  **exactly once** (the `payment_events` table), even when Stripe retries.
+- **Renewals:** each renewal (`invoice.paid`) grants the plan's monthly credits.
+- **Failed payments:** the owner is notified.
+- **Cancellation:** the organization returns to the Creator plan.
+- **Verification:** `services/api/tests/test_stripe.py` runs these flows against a mock of the Stripe API. They have
+  **not** run against Stripe itself, which needs your keys.
+- **Desktop app:** Checkout opens inside the desktop window. Opening it in the system browser instead is a
+  possible later refinement.

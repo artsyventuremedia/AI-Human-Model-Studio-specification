@@ -22,6 +22,9 @@ def ip_scale(identity_strength: float, quality_mode: str) -> float:
     return max(0.0, min(1.0, identity_strength * QUALITY_SCALE.get(quality_mode, 1.0)))
 
 
+MIN_SCORABLE_FACE_PX = 80  # below this the face crop is too small for a reliable similarity score
+
+
 def adapter_task(generator, kind: str) -> str:
     """Registry task for an IP-Adapter matching the active base model: SDXL -> 'identity'/'garment',
     SD 1.5 dev base -> 'identity_dev'/'garment_dev'. Adapters only work with the architecture they were trained on."""
@@ -84,14 +87,16 @@ class IdentityEngine:
         if lora_local_path is None and identity.get("lora_path"):
             flags.append("lora_not_available_locally")
         extra = {"ip_adapter_image": [references[:4]]}
-        cn, skeleton, pflags = self.pose.prepare(pose_preset, width, height)
+        cn, skeleton, pflags = self.pose.prepare(pose_preset, width, height, is_xl=self.gen.is_xl)
         flags += pflags
         run_pipe = pipe
         if cn is not None:
-            from diffusers import StableDiffusionXLControlNetPipeline
+            from diffusers import StableDiffusionControlNetPipeline, StableDiffusionXLControlNetPipeline
 
-            run_pipe = StableDiffusionXLControlNetPipeline.from_pipe(pipe, controlnet=cn)
+            cls = StableDiffusionXLControlNetPipeline if self.gen.is_xl else StableDiffusionControlNetPipeline
+            run_pipe = cls.from_pipe(pipe, controlnet=cn)  # shares the UNet (and its IP-Adapter) with `pipe`
             extra.update(image=skeleton, controlnet_conditioning_scale=0.8)
+            flags.append(f"pose_controlnet:{pose_preset}")
         total = min(8, n * OVERSAMPLE.get(quality_mode, 1))
         try:
             outs = self.gen.txt2img(prompt, negative, width=width, height=height, steps=steps, guidance=guidance,
@@ -104,8 +109,15 @@ class IdentityEngine:
         for o in outs:
             o.quality["identity_similarity"] = self.scorer.similarity(o.image, references)
             sim = o.quality["identity_similarity"]
+            faces = self.scorer.faces.detect(o.image) if sim is not None else []
+            face_px = max(faces[0][2], faces[0][3]) if faces else 0
+            o.quality["face_px"] = face_px
             if sim is None:
                 o.quality.setdefault("flags", []).append("identity_unscored")
+            elif face_px < MIN_SCORABLE_FACE_PX:
+                # Tiny faces (full-body shots) give unreliable CLIP crop embeddings: don't raise false drift alarms.
+                o.quality["identity_confidence"] = "low"
+                o.quality.setdefault("flags", []).append("identity_low_confidence")
             elif sim < min_similarity:
                 o.quality.setdefault("flags", []).append("identity_drift")
         if total > n:

@@ -1,7 +1,8 @@
 """Billing: editions, subscriptions (monthly/annual), credits, metering, history, usage analytics.
 
-Payments go through a pluggable PaymentProvider. The built-in `manual` provider creates pending invoices that an
-administrator marks as paid (suitable for enterprise invoicing and for deployments without a card processor).
+Payments go through a pluggable provider (app.services.payments):
+  * manual - pending invoices that an administrator marks as paid (enterprise invoicing / no card processor)
+  * stripe - Stripe Checkout (hosted), Customer Portal and signed webhooks (IMS_PAYMENT_PROVIDER=stripe)
 """
 import uuid
 from datetime import UTC, date, datetime, timedelta
@@ -15,6 +16,7 @@ from app.core.db import get_db
 from app.core.deps import get_current_user, require
 from app.models import BillingTransaction, Organization, StorageRecord, Subscription, UsageRecord, User
 from app.services.audit import audit
+from app.services import payments
 from app.services.jobs import PLAN_DEFAULTS
 
 router = APIRouter(prefix="/billing", tags=["billing"])
@@ -71,6 +73,8 @@ def summary(user: User = Depends(get_current_user), db: Session = Depends(get_db
                              for k, u, c, g in usage],
         "storage_bytes": int(storage), "storage_quota_mb": org.policies.get("storage_quota_mb", limits.get("storage_mb")),
         "can_manage": user.org_role in ("owner", "admin"),
+        "provider": payments.provider_name(),
+        "has_billing_account": bool(org.billing_customer_id),
     }
 
 
@@ -103,6 +107,12 @@ def subscribe(body: SubscribeIn, request: Request, user: User = Depends(require(
     db.add(tx)
     db.flush()
     audit(db, user.id, "billing.subscribe_requested", tx, request, plan=body.plan, cycle=body.billing_cycle)
+    if price and payments.provider_name() == "stripe":
+        url = payments.create_checkout(db, tx, user.org, user.email, mode="subscription",
+                                       price_key=f"{body.plan}:{body.billing_cycle}")
+        db.commit()
+        return {"transaction_id": str(tx.id), "status": "pending", "checkout_url": url,
+                "message": "Redirecting to secure checkout."}
     db.commit()
     return {"transaction_id": str(tx.id), "status": "pending",
             "message": "Invoice created. The plan activates when payment is confirmed."
@@ -119,12 +129,41 @@ def buy_credits(body: CreditPurchaseIn, request: Request, user: User = Depends(r
     db.add(tx)
     db.flush()
     audit(db, user.id, "billing.credits_requested", tx, request, pack=body.pack)
+    if payments.provider_name() == "stripe":
+        url = payments.create_checkout(db, tx, user.org, user.email, mode="payment", price_key=f"credits:{body.pack}")
+        db.commit()
+        return {"transaction_id": str(tx.id), "status": "pending", "checkout_url": url}
     db.commit()
     return {"transaction_id": str(tx.id), "status": "pending"}
 
 
-def settle_transaction(db: Session, tx: BillingTransaction) -> None:
-    """Apply a paid transaction (called by admin 'mark paid' or a payment-provider webhook)."""
+@router.post("/portal")
+def billing_portal(user: User = Depends(require(org_role="admin"))):
+    """Stripe Customer Portal: update card, download invoices, cancel or switch plan."""
+    if payments.provider_name() != "stripe":
+        raise HTTPException(409, "Online billing portal is not enabled (manual invoicing)")
+    return {"url": payments.create_portal(user.org)}
+
+
+@router.post("/webhooks/stripe", include_in_schema=False)
+async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
+    """Public endpoint authenticated by the Stripe-Signature HMAC (no user session)."""
+    from app.core.config import get_settings
+
+    secret = get_settings().stripe_webhook_secret
+    if not secret:
+        raise HTTPException(503, "Stripe webhooks are not configured")
+    payload = await request.body()
+    payments.verify_signature(payload, request.headers.get("stripe-signature"), secret)
+    event = payments.parse_event(payload)
+    outcome = payments.handle_stripe_event(db, event)
+    db.commit()
+    return {"received": True, "outcome": outcome}
+
+
+def settle_transaction(db: Session, tx: BillingTransaction) -> Subscription | None:
+    """Apply a paid transaction (called by admin 'mark paid' or a payment-provider webhook).
+    Returns the new Subscription for subscription transactions."""
     if tx.status != "pending":
         raise HTTPException(409, f"Transaction is {tx.status}")
     org = db.get(Organization, tx.org_id)
@@ -132,19 +171,22 @@ def settle_transaction(db: Session, tx: BillingTransaction) -> None:
     if tx.kind == "credit_purchase":
         org.credit_balance += tx.credits
     elif tx.kind == "subscription":
-        _, plan, cycle = (tx.provider_ref or "manual:creator:monthly").split(":")
+        _, plan, cycle = (tx.provider_ref or "manual:creator:monthly").split(":")[:3]
         for s in db.scalars(select(Subscription).where(Subscription.org_id == org.id, Subscription.status == "active")):
             s.status = "replaced"
         now = datetime.now(UTC)
         credits = PLAN_DEFAULTS[plan]["monthly_credits"]
-        db.add(Subscription(org_id=org.id, user_id=tx.user_id, plan=plan, billing_cycle=cycle, monthly_credits=credits,
-                            current_period_start=now,
-                            current_period_end=now + timedelta(days=365 if cycle == "annual" else 30),
-                            features=EDITIONS[plan]["features"]))
+        sub = Subscription(org_id=org.id, user_id=tx.user_id, plan=plan, billing_cycle=cycle, monthly_credits=credits,
+                           current_period_start=now,
+                           current_period_end=now + timedelta(days=365 if cycle == "annual" else 30),
+                           features=EDITIONS[plan]["features"])
+        db.add(sub)
         org.plan = plan
         org.credit_balance += credits
         db.add(BillingTransaction(org_id=org.id, user_id=tx.user_id, kind="credit_grant", credits=credits,
                                   description=f"{EDITIONS[plan]['name']} plan credits"))
+        return sub
+    return None
 
 
 

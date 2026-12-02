@@ -43,6 +43,15 @@ class Settings(BaseSettings):
     max_upload_mb: int = 25
     max_image_pixels: int = 64_000_000
 
+    # Payments: "manual" (admin marks invoices paid) or "stripe" (Checkout + webhooks).
+    payment_provider: str = "manual"
+    stripe_secret_key: str | None = None  # sk_live_... / sk_test_...
+    stripe_webhook_secret: str | None = None  # whsec_...
+    # JSON map of Stripe Price IDs: {"creator:monthly": "price_...", "professional:annual": "price_...",
+    #                                "credits:small": "price_...", ...}
+    stripe_prices: dict = {}
+    stripe_api_base: str = "https://api.stripe.com/v1"
+
     # Malware scanning (ClamAV clamd). Disabled when host is empty; fail-closed when configured.
     clamav_host: str | None = None
     clamav_port: int = 3310

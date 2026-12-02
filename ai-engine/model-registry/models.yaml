@@ -184,19 +184,57 @@ models:
   - name: controlnet-openpose-sdxl
     task: pose
     version: "1.0"
-    source: thibaud/controlnet-openpose-sdxl-1.0
-    revision: main
-    architecture: ControlNet (OpenPose) for SDXL
-    license: see model card
-    license_url: https://huggingface.co/thibaud/controlnet-openpose-sdxl-1.0
-    commercial_use: review_required
-    approved: false
-    notes: Pose conditioning falls back to prompt-only until this entry is reviewed and approved.
-    supported_tasks: [photoshoot, identity]
+    source: xinsir/controlnet-openpose-sdxl-1.0
+    revision: 23f966cd5cfdd3f7729c903e243d87152162d2b7
+    architecture: ControlNet (OpenPose skeleton) for SDXL
+    license: Apache-2.0
+    license_url: https://huggingface.co/xinsir/controlnet-openpose-sdxl-1.0
+    commercial_use: allowed
+    approved: true
+    reviewed_by: null
+    notes: >-
+      Licence research 2026-12-02. Conditioned on skeletons the product draws itself (ims_ai.skeletons) - no pose
+      estimator involved. Training-data provenance is not stated on the card (legal review item).
+    supported_tasks: [identity, photoshoot]
     hardware: {min_vram_gb: 3, recommended_vram_gb: 4}
     checksum_sha256: null
     install_config:
-      allow_patterns: ["config.json", "*.safetensors"]
+      allow_patterns: ["config.json", "diffusion_pytorch_model.safetensors"]
+
+  - name: controlnet-openpose-sd15-dev
+    task: pose_dev
+    version: "1.1"
+    source: lllyasviel/control_v11p_sd15_openpose
+    revision: 9ae9f970358db89e211b87c915f9535c6686d5ba
+    architecture: ControlNet v1.1 (OpenPose skeleton) for SD 1.5
+    license: CreativeML Open RAIL-M
+    license_url: https://huggingface.co/lllyasviel/control_v11p_sd15_openpose
+    commercial_use: allowed
+    approved: true
+    reviewed_by: null
+    notes: Dev/CPU pairing for the SD 1.5 base. Same RAIL use restrictions as SD 1.5 (carry into the ToS).
+    supported_tasks: [identity, photoshoot]
+    hardware: {min_vram_gb: 1, recommended_vram_gb: 2, cpu_ok: true}
+    checksum_sha256: null
+    install_config:
+      allow_patterns: ["config.json", "diffusion_pytorch_model.fp16.safetensors"]
+      variant: fp16
+
+  - name: controlnet-openpose-sdxl-thibaud
+    task: pose_legacy
+    version: "1.0"
+    source: thibaud/controlnet-openpose-sdxl-1.0
+    revision: main
+    architecture: ControlNet (OpenPose) for SDXL
+    license: other - "refers to the OpenPose's one" (CMU academic, non-commercial research only)
+    license_url: https://github.com/CMU-Perceptual-Computing-Lab/openpose/blob/master/LICENSE
+    commercial_use: prohibited
+    approved: false
+    notes: Model card defers to the CMU OpenPose licence. Replaced by xinsir/controlnet-openpose-sdxl-1.0.
+    supported_tasks: []
+    hardware: {min_vram_gb: 3, recommended_vram_gb: 4}
+    checksum_sha256: null
+    install_config: {}
 
   - name: rembg-u2net
     task: segmentation
@@ -351,5 +389,24 @@ models:
     approved: false
     supported_tasks: []
     hardware: {}
+    checksum_sha256: null
+    install_config: {}
+
+  - name: openpose-annotators-cmu
+    task: pose_detector
+    version: "1.0"
+    source: lllyasviel/Annotators
+    revision: main
+    architecture: OpenPose body/hand/face estimators (controlnet_aux OpenposeDetector)
+    license: CMU OpenPose academic licence (non-commercial research only)
+    license_url: https://github.com/CMU-Perceptual-Computing-Lab/openpose/blob/master/LICENSE
+    commercial_use: prohibited
+    approved: false
+    notes: >-
+      Weights converted from CMU OpenPose caffemodels; controlnet_aux source states "licensed by CMU for non-commercial
+      use only". Preset poses use code-drawn skeletons instead. For poses from user photos, add a commercially
+      licensed estimator (e.g. MediaPipe Pose Landmarker, Apache-2.0) after review.
+    supported_tasks: []
+    hardware: {min_vram_gb: 0, recommended_vram_gb: 0}
     checksum_sha256: null
     install_config: {}

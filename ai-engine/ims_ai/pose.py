@@ -1,5 +1,13 @@
-"""Pose conditioning. Uses ControlNet-OpenPose when that registry entry is licensed + installed and a skeleton for
-the preset exists in the pose library; otherwise degrades to prompt-only posing and reports the degradation."""
+"""Pose conditioning with a commercially licensed OpenPose ControlNet and code-drawn preset skeletons.
+
+* Skeletons for the preset poses are rendered by ims_ai.skeletons (no pose estimator, no third-party weights).
+  A custom PNG in the pose library (IMS_POSE_LIBRARY/<preset>.png) overrides the built-in drawing.
+* The ControlNet is paired with the base architecture: `pose` (SDXL, xinsir Apache-2.0) or `pose_dev`
+  (SD 1.5, lllyasviel v1.1 OpenRAIL-M).
+* If no licensed ControlNet is installed, posing degrades to prompt-only and the job is flagged `pose_prompt_only`.
+* Extracting a pose from a user photo needs a pose estimator; the common OpenPose/controlnet_aux weights are CMU
+  non-commercial, so extraction stays unavailable until a commercially licensed estimator is registered.
+"""
 from __future__ import annotations
 
 import logging
@@ -8,6 +16,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from ims_ai import skeletons
 from ims_ai.errors import EngineUnavailable
 
 log = logging.getLogger("ims_ai.pose")
@@ -21,40 +30,40 @@ class PoseControl:
     def skeleton(self, preset: str | None, width: int, height: int) -> Image.Image | None:
         if not preset:
             return None
-        p = POSE_LIBRARY / f"{preset}.png"
-        if not p.exists():
-            return None
-        return Image.open(p).convert("RGB").resize((width, height))
+        custom = POSE_LIBRARY / f"{preset}.png"
+        if custom.exists():
+            return Image.open(custom).convert("RGB").resize((width, height))
+        return skeletons.render(preset, width, height)
 
-    def controlnet(self):
-        entry = self.reg.resolve("pose")
+    def controlnet(self, is_xl: bool = True):
+        entry = self.reg.resolve("pose" if is_xl else "pose_dev")
         from diffusers import ControlNetModel
 
-        return self.rt.get(f"controlnet:{entry.name}",
-                           lambda: ControlNetModel.from_pretrained(str(entry.path), torch_dtype=self.rt.dtype,
-                                                                   use_safetensors=True).to(self.rt.device),
-                           est_gb=entry.hardware.get("min_vram_gb", 3))
+        def load():
+            kw = {"torch_dtype": self.rt.dtype, "use_safetensors": True}
+            if entry.install_config.get("variant"):
+                kw["variant"] = entry.install_config["variant"]
+            return ControlNetModel.from_pretrained(str(entry.path), **kw).to(self.rt.device)
 
-    def prepare(self, preset: str | None, width: int, height: int) -> tuple[object | None, Image.Image | None, list[str]]:
+        return self.rt.get(f"controlnet:{entry.name}", load, est_gb=entry.hardware.get("min_vram_gb", 3))
+
+    def prepare(self, preset: str | None, width: int, height: int,
+                is_xl: bool = True) -> tuple[object | None, Image.Image | None, list[str]]:
         """Return (controlnet, skeleton_image, flags)."""
         if not preset:
             return None, None, []
-        try:
-            cn = self.controlnet()
-        except EngineUnavailable as e:
-            log.info("pose control prompt-only for %s: %s", preset, e.reason)
-            return None, None, ["pose_prompt_only"]
         img = self.skeleton(preset, width, height)
         if img is None:
+            log.info("no skeleton for pose preset %s; prompt-only", preset)
+            return None, None, ["pose_prompt_only"]
+        try:
+            cn = self.controlnet(is_xl)
+        except EngineUnavailable as e:
+            log.info("pose control prompt-only for %s: %s", preset, e.reason)
             return None, None, ["pose_prompt_only"]
         return cn, img, []
 
     def extract(self, img: Image.Image) -> Image.Image:
-        """Extract an OpenPose skeleton from a reference photo (custom pose upload)."""
-        try:
-            from controlnet_aux import OpenposeDetector
-        except ImportError as e:
-            raise EngineUnavailable("controlnet_aux not installed") from e
-        detector_entry = self.reg.resolve("pose_detector")
-        det = self.rt.get("openpose_detector", lambda: OpenposeDetector.from_pretrained(str(detector_entry.path)), 0.3)
-        return det(img)
+        """Pose from a reference photo. Requires a commercially licensed estimator (task `pose_estimator`)."""
+        entry = self.reg.resolve("pose_estimator")  # raises EngineUnavailable with the reason when none is approved
+        raise EngineUnavailable(f"pose estimator '{entry.name}' is registered but no adapter is implemented for it yet")

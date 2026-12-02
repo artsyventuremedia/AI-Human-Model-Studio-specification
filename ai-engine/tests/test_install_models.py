@@ -14,8 +14,15 @@ def test_cli_refuses_prohibited_model(capsys):
     assert "[refused]" in capsys.readouterr().out
 
 
-def test_cli_refuses_unreviewed_model(capsys):
-    assert install_models.main(["controlnet-openpose-sdxl"]) == 2
+def test_cli_refuses_unreviewed_model(capsys, tmp_path):
+    # Synthetic registry (no shipped entry is review_required any more) - the CLI must refuse before any download.
+    reg = tmp_path / "reg.yaml"
+    reg.write_text(
+        "models:\n"
+        "  - name: unreviewed-test\n    task: t\n    source: org/model\n    license: x\n"
+        "    commercial_use: review_required\n    approved: false\n",
+        encoding="utf-8")
+    assert install_models.main(["--registry", str(reg), "unreviewed-test"]) == 2
     assert "review" in capsys.readouterr().out
 
 
