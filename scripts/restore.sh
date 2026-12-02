@@ -45,10 +45,14 @@ if [[ "$WITH_ASSETS" == "1" && -d "$SRC/assets" ]]; then
   log "Restoring object storage"
   if [[ "$BACKUP_MODE" == "compose" ]]; then
     docker run --rm --network ims_internal -v "$SRC/assets":/restore:ro \
-      -e MC_HOST_dst="http://${IMS_S3_ACCESS_KEY}:${IMS_S3_SECRET_KEY}@minio:9000" \
-      minio/mc:latest mirror --overwrite /restore "dst/${IMS_S3_BUCKET:-ims-assets}"
+      -e RCLONE_CONFIG_S3_TYPE=s3 -e RCLONE_CONFIG_S3_PROVIDER=Other \
+      -e RCLONE_CONFIG_S3_ACCESS_KEY_ID="${IMS_S3_ACCESS_KEY}" -e RCLONE_CONFIG_S3_SECRET_ACCESS_KEY="${IMS_S3_SECRET_KEY}" \
+      -e RCLONE_CONFIG_S3_ENDPOINT="${IMS_S3_ENDPOINT_URL:-http://objectstore:8333}" \
+      rclone/rclone:latest copy /restore "s3:${IMS_S3_BUCKET:-ims-assets}"
   else
-    MC_HOST_dst="${S3_BACKUP_SOURCE_URL:?}" mc mirror --overwrite "$SRC/assets" "dst/${IMS_S3_BUCKET:-ims-assets}"
+    RCLONE_CONFIG_S3_TYPE=s3 RCLONE_CONFIG_S3_PROVIDER=Other RCLONE_CONFIG_S3_ACCESS_KEY_ID="${IMS_S3_ACCESS_KEY:?}" \
+    RCLONE_CONFIG_S3_SECRET_ACCESS_KEY="${IMS_S3_SECRET_KEY:?}" RCLONE_CONFIG_S3_ENDPOINT="${IMS_S3_ENDPOINT_URL:?}" \
+      rclone copy "$SRC/assets" "s3:${IMS_S3_BUCKET:-ims-assets}"
   fi
 fi
 

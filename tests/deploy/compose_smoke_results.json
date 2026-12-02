@@ -1,0 +1,85 @@
+{
+  "ok": true,
+  "results": [
+    {
+      "check": "web served via nginx (HTTPS)",
+      "pass": true,
+      "info": "200"
+    },
+    {
+      "check": "security headers (HSTS)",
+      "pass": true,
+      "info": "max-age=63072000; includeSubDomains; preload"
+    },
+    {
+      "check": "HTTP redirects to HTTPS",
+      "pass": true,
+      "info": ""
+    },
+    {
+      "check": "API health via nginx",
+      "pass": true,
+      "info": ""
+    },
+    {
+      "check": "bootstrap admin login",
+      "pass": true,
+      "info": "200"
+    },
+    {
+      "check": "user registration",
+      "pass": true,
+      "info": "201"
+    },
+    {
+      "check": "categories seeded",
+      "pass": true,
+      "info": ""
+    },
+    {
+      "check": "model registry seeded from models.yaml",
+      "pass": true,
+      "info": "17"
+    },
+    {
+      "check": "clean upload passes ClamAV + stored in S3 object storage",
+      "pass": true,
+      "info": "201"
+    },
+    {
+      "check": "signed file URL served back from object storage",
+      "pass": true,
+      "info": "200"
+    },
+    {
+      "check": "EICAR test file rejected by real ClamAV",
+      "pass": true,
+      "info": "{\"detail\":\"Upload rejected: malware detected (Eicar-Test-Signature)\"}"
+    },
+    {
+      "check": "product upload + colour profile",
+      "pass": true,
+      "info": "201"
+    },
+    {
+      "check": "generation job queued with honest no-GPU message",
+      "pass": true,
+      "info": "Queued - no image worker is currently online for execution mode 'auto'. The job will start"
+    },
+    {
+      "check": "backup requested",
+      "pass": true,
+      "info": ""
+    },
+    {
+      "check": "encrypted pg_dump backup completed via Celery into object storage",
+      "pass": true,
+      "info": "{'id': 'b110f7bf-aed9-4042-a5cd-1a14ea84bcc0', 'kind': 'database', 'status': 'completed', 'location': 'backups/20261202-143537-b110f7bf.dump.gz.enc', 'size_bytes': 43404, 'notes': '', 'created_at': '2026-12-02T14:35:36.485307+00:00'}"
+    },
+    {
+      "check": "metrics not publicly exposed via nginx",
+      "pass": true,
+      "info": "404"
+    }
+  ]
+}

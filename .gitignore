@@ -28,3 +28,6 @@ apps/web/playwright-report/
 next-env.d.ts
 tests/e2e/*.log
 apps/desktop/build.log
+infrastructure/nginx/certs/*.pem
+tests/gpu/results/
+.venv-gpu/

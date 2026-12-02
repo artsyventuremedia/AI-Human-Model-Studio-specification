@@ -1,7 +1,8 @@
 """Segmentation: background removal (rembg U^2-Net) and garment-region masks.
 
-Garment masks use a person-silhouette + body-proportion heuristic. A licensed human-parsing model can be plugged
-in via the registry task `human_parsing` (not bundled: the common LIP/ATR parsers are non-commercial)."""
+Garment masks come from the U^2-Net cloth-parsing model (registry task `cloth_segmentation`: upper body / lower body /
+full outfit) when installed, falling back to a person-silhouette + body-proportion heuristic for accessories or
+when no garment is detected."""
 from __future__ import annotations
 
 import logging
@@ -22,10 +23,30 @@ GARMENT_REGIONS = {
 }
 
 
+# Product category -> cloth-parsing class (see rembg u2net_cloth_seg: upper / lower / full / attire).
+CLOTH_CLASS = {"top": "upper", "outerwear": "upper", "kurta": "attire", "dress": "full", "saree": "attire",
+               "ethnic": "attire", "suit": "attire", "bottom": "lower"}
+MIN_MASK_FRACTION = 0.01  # below this the parser found no garment of that class -> use the heuristic
+
+
 class Segmenter:
     def __init__(self, registry):
         self.reg = registry
         self._session = None
+        self._cloth_session = None
+
+    def _cloth(self):
+        """Cloth-parsing session, or None if the model is not installed/licensed on this worker."""
+        if self._cloth_session is None:
+            try:
+                self.reg.resolve("cloth_segmentation")
+                from rembg import new_session
+            except (EngineUnavailable, ImportError) as e:
+                log.info("cloth parsing unavailable (%s); using body-proportion garment masks", e)
+                self._cloth_session = False
+            else:
+                self._cloth_session = new_session("u2net_cloth_seg")
+        return self._cloth_session or None
 
     def _rembg(self):
         if self._session is None:
@@ -66,7 +87,27 @@ class Segmenter:
         return mask
 
     def garment_mask(self, img: Image.Image, category: str) -> Image.Image:
+        cls = CLOTH_CLASS.get(category)
+        session = self._cloth() if cls else None
+        if session is not None:
+            masks = session.predict(img.convert("RGB"), cloth_category=cls)
+            m = np.asarray(masks[0].convert("L")) > 0
+            if m.mean() >= MIN_MASK_FRACTION:
+                mask = Image.fromarray((m * 255).astype(np.uint8), "L")
+                return mask.filter(ImageFilter.MaxFilter(9))  # small dilation so seams blend
+            log.info("cloth parser found no '%s' garment; falling back to the proportion heuristic", cls)
         return self.garment_mask_from_person(self.person_mask(img), category)
+
+    @staticmethod
+    def exclude_regions(mask: Image.Image, boxes: list[tuple[int, int, int, int]], margin: float = 0.25) -> Image.Image:
+        """Zero out boxes (x, y, w, h) expanded by `margin` - used to keep faces out of garment masks."""
+        if not boxes:
+            return mask
+        a = np.asarray(mask.convert("L")).copy()
+        for x, y, w, h in boxes:
+            dx, dy = int(w * margin), int(h * margin)
+            a[max(0, y - dy):y + h + dy, max(0, x - dx):x + w + dx] = 0
+        return Image.fromarray(a, "L")
 
     def background_mask(self, img: Image.Image) -> Image.Image:
         person = self.person_mask(img).filter(ImageFilter.MaxFilter(5))

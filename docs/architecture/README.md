@@ -13,7 +13,7 @@
                                                  └──┬───────┬──────┬──┘        ┌──────────────────────┐
                                     ┌───────────────┘       │      └──────────►│ GPU worker pools     │
                               ┌─────▼─────┐   ┌─────────────▼┐   ┌───────────┐ │ image | edit | train │
-                              │PostgreSQL │   │ Redis        │   │ S3 / MinIO│ │ training | cpu       │
+                              │PostgreSQL │   │ Redis        │   │ S3 store  │ │ training | cpu       │
                               │(jobs,     │   │ rate limits, │   │ assets    │ │ (cloud or private,   │
                               │ tenancy)  │   │ Celery broker│   │ backups   │ │  no inbound ports)   │
                               └───────────┘   └──────┬───────┘   └───────────┘ └──────────────────────┘

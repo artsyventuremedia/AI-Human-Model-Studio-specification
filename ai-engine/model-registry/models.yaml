@@ -44,7 +44,7 @@ models:
     notes: Small model for CPU verification / low-VRAM development. Not the production quality target.
     supported_tasks: [txt2img, img2img, variation]
     hardware: {min_vram_gb: 4, recommended_vram_gb: 8, cpu_ok: true}
-    checksum_sha256: null
+    checksum_sha256: 7028d75f37f19b2d16a4d966e6c8a63488d97e23dda7881bb907dbb92f16cb4d
     install_config:
       allow_patterns: ["model_index.json", "*/config.json", "*.txt", "tokenizer/*", "scheduler/*", "feature_extractor/*",
                        "unet/diffusion_pytorch_model.safetensors", "vae/diffusion_pytorch_model.safetensors",
@@ -68,6 +68,28 @@ models:
       allow_patterns: ["model_index.json", "*/config.json", "*.txt", "tokenizer*/*", "scheduler/*",
                        "unet/diffusion_pytorch_model.fp16.safetensors", "vae/diffusion_pytorch_model.fp16.safetensors",
                        "text_encoder/model.fp16.safetensors", "text_encoder_2/model.fp16.safetensors"]
+      variant: fp16
+
+  - name: sd15-inpaint-dev
+    task: inpaint_dev
+    version: "1.5"
+    source: stable-diffusion-v1-5/stable-diffusion-inpainting
+    revision: main
+    architecture: SD 1.5 inpainting UNet (9-channel)
+    license: CreativeML Open RAIL-M
+    license_url: https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-inpainting
+    commercial_use: allowed
+    approved: true
+    reviewed_by: null
+    notes: Dev/CPU pairing for the SD 1.5 base (inpaint, outpaint, try-on). Production uses sdxl-inpaint.
+    supported_tasks: [inpaint, outpaint, remove_object, replace_background, face_refine, tryon]
+    hardware: {min_vram_gb: 4, recommended_vram_gb: 6, cpu_ok: true}
+    checksum_sha256: 9add1e8f198105d39a72a9d112eeaa4fa920de044793d91b457c9a7f81c9b4f0
+    install_config:
+      # The repository publishes safetensors only as fp16 (fp32 is pickle-only and refused).
+      allow_patterns: ["model_index.json", "*/config.json", "*.txt", "tokenizer/*", "scheduler/*",
+                       "unet/diffusion_pytorch_model.fp16.safetensors", "vae/diffusion_pytorch_model.fp16.safetensors",
+                       "text_encoder/model.fp16.safetensors"]
       variant: fp16
 
   - name: ip-adapter-plus-face-sdxl
@@ -111,6 +133,54 @@ models:
       weight_name: ip-adapter-plus_sdxl_vit-h.safetensors
       image_encoder_folder: models/image_encoder
 
+  # ---- SD 1.5 IP-Adapters (dev/CPU verification only; production identity uses the SDXL entries above).
+  # Both share one download (weights + the ViT-H image encoder) via install_config.path_alias.
+  - name: ip-adapter-sd15-dev
+    task: identity_dev
+    version: "1.0"
+    source: h94/IP-Adapter
+    revision: main
+    architecture: IP-Adapter Plus (face) for SD 1.5 + CLIP ViT-H image encoder
+    license: Apache-2.0
+    license_url: https://huggingface.co/h94/IP-Adapter
+    commercial_use: allowed
+    approved: true
+    reviewed_by: null
+    notes: Dev/CPU verification of identity conditioning with the SD 1.5 base. Same mechanism as the SDXL adapter.
+    supported_tasks: [identity, photoshoot]
+    hardware: {min_vram_gb: 1, recommended_vram_gb: 2, cpu_ok: true}
+    checksum_sha256: b406cd1308ff797a326c65a4f0d2ea7556f125f3edbd4709ba0fb431ee426061
+    install_config:
+      path_alias: ip-adapter-sd15
+      allow_patterns: ["models/ip-adapter-plus-face_sd15.safetensors", "models/ip-adapter-plus_sd15.safetensors",
+                       "models/image_encoder/config.json", "models/image_encoder/model.safetensors"]
+      subfolder: models
+      weight_name: ip-adapter-plus-face_sd15.safetensors
+      image_encoder_folder: models/image_encoder
+
+  - name: ip-adapter-plus-sd15-garment-dev
+    task: garment_dev
+    version: "1.0"
+    source: h94/IP-Adapter
+    revision: main
+    architecture: IP-Adapter Plus for SD 1.5 (garment / style reference conditioning)
+    license: Apache-2.0
+    license_url: https://huggingface.co/h94/IP-Adapter
+    commercial_use: allowed
+    approved: true
+    reviewed_by: null
+    notes: Dev/CPU verification of garment conditioning; shares the ip-adapter-sd15 download.
+    supported_tasks: [tryon]
+    hardware: {min_vram_gb: 1, recommended_vram_gb: 2, cpu_ok: true}
+    checksum_sha256: b406cd1308ff797a326c65a4f0d2ea7556f125f3edbd4709ba0fb431ee426061
+    install_config:
+      path_alias: ip-adapter-sd15
+      allow_patterns: ["models/ip-adapter-plus-face_sd15.safetensors", "models/ip-adapter-plus_sd15.safetensors",
+                       "models/image_encoder/config.json", "models/image_encoder/model.safetensors"]
+      subfolder: models
+      weight_name: ip-adapter-plus_sd15.safetensors
+      image_encoder_folder: models/image_encoder
+
   - name: controlnet-openpose-sdxl
     task: pose
     version: "1.0"
@@ -142,7 +212,24 @@ models:
     notes: Weights are fetched by the rembg package into ~/.u2net on first use.
     supported_tasks: [remove_background, product_cutout, replace_background, tryon]
     hardware: {min_vram_gb: 0, recommended_vram_gb: 0, cpu_ok: true}
-    checksum_sha256: null
+    checksum_sha256: 72db576e24a8c8e590fcee169ddce9741f5d6f40b4fdc4b4c7bc76f0a7385fc7
+    install_config: {}
+
+  - name: rembg-u2net-cloth-seg
+    task: cloth_segmentation
+    version: "1.0"
+    source: rembg:u2net_cloth_seg
+    revision: null
+    architecture: U^2-Net clothes parsing (upper body / lower body / full body masks, ONNX)
+    license: MIT
+    license_url: https://github.com/levindabhi/cloth-segmentation
+    commercial_use: allowed
+    approved: true
+    reviewed_by: null
+    notes: Garment masks for try-on. Weights MIT; trained on iMaterialist-Fashion - have legal confirm dataset terms.
+    supported_tasks: [tryon, color_variation]
+    hardware: {min_vram_gb: 0, recommended_vram_gb: 0, cpu_ok: true}
+    checksum_sha256: 9267cd1c60b40c9a1bdf84d66852f49d3f05cac373e79e87f420a2ae21b2f496
     install_config: {}
 
   - name: realesrgan-x4plus

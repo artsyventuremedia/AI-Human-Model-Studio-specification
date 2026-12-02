@@ -37,7 +37,7 @@ try:
 
     celery_app = Celery("ims", broker=get_settings().celery_broker_url or get_settings().redis_url or "redis://localhost:6379/0")
     celery_app.conf.update(task_acks_late=True, worker_prefetch_multiplier=1, timezone="UTC",
-                           task_default_queue="ims-cpu")
+                           task_default_queue="default")  # must match the worker -Q list (compose/k8s)
     celery_app.conf.beat_schedule = {
         "requeue-stale-jobs": {"task": "app.tasks.requeue_stale_jobs", "schedule": 60.0},
         "purge-deleted-assets": {"task": "app.tasks.purge_deleted_assets", "schedule": crontab(minute=15, hour=3)},

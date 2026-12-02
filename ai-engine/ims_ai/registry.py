@@ -46,7 +46,9 @@ class ModelEntry:
 
     @property
     def path(self) -> Path:
-        return models_dir() / self.safe_name
+        # `path_alias` lets several registry entries share one download (e.g. IP-Adapter weights + image encoder).
+        alias = self.install_config.get("path_alias")
+        return models_dir() / (re.sub(r"[^a-zA-Z0-9_.-]", "_", alias) if alias else self.safe_name)
 
     @property
     def installed(self) -> bool:

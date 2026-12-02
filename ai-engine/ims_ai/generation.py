@@ -44,7 +44,7 @@ class ImageGenerator:
             from diffusers import AutoPipelineForText2Image, DPMSolverMultistepScheduler
 
             kw = {"torch_dtype": self.rt.dtype, "use_safetensors": True}
-            if entry.install_config.get("variant") and self.rt.device != "cpu":
+            if entry.install_config.get("variant"):  # fp16 weights load (upcast) as fp32 on CPU
                 kw["variant"] = entry.install_config["variant"]
             if entry.task == "base_dev":
                 kw.update(safety_checker=None, requires_safety_checker=False)  # replaced by ims_ai.safety

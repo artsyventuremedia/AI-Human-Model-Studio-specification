@@ -1,4 +1,4 @@
-"""Object storage abstraction: local filesystem (dev) or S3-compatible (MinIO/Ceph/S3)."""
+"""Object storage abstraction: local filesystem (dev) or S3-compatible (SeaweedFS/Ceph/S3)."""
 import os
 import pathlib
 from abc import ABC, abstractmethod

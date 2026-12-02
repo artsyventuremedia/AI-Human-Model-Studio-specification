@@ -31,8 +31,8 @@ POOL_JOB_TYPES = {
 REQUIREMENTS: dict[str, list] = {
     "txt2img": [("base", "base_dev")], "img2img": [("base", "base_dev")], "variation": [("base", "base_dev")],
     "relight": [("base", "base_dev")],
-    "identity": ["base", "identity"], "photoshoot": ["base", "identity"],
-    "tryon": ["base", "identity", "segmentation"], "color_variation": [("base", "base_dev"), "segmentation"],
+    # identity/photoshoot/tryon: IP-Adapters must match the base architecture (see PAIRED below).
+    "identity": [], "photoshoot": [], "tryon": ["segmentation"], "color_variation": [("base", "base_dev"), "segmentation"],
     "inpaint": [("inpaint", "base", "base_dev")], "outpaint": [("inpaint", "base", "base_dev")],
     "remove_object": [("inpaint", "base", "base_dev")], "face_refine": [("inpaint", "base", "base_dev")],
     "restore": [("inpaint", "base", "base_dev")],
@@ -41,6 +41,8 @@ REQUIREMENTS: dict[str, list] = {
     "remove_background": ["segmentation"], "product_cutout": ["segmentation"],
     "lora_training": ["base"],
 }
+# Architecture-paired requirements: SDXL base + SDXL adapters, or the SD 1.5 dev base + SD 1.5 adapters.
+PAIRED = {"identity": ["identity"], "photoshoot": ["identity"], "tryon": ["identity", "garment"]}
 NEEDS_TORCH = set(REQUIREMENTS) - {"remove_background", "product_cutout"}
 # Python packages a job type needs beyond torch/diffusers (reported as unavailable when missing).
 PY_DEPS = {"face_refine": ["cv2"], "restore": ["cv2"], "identity": ["cv2"], "photoshoot": ["cv2"], "tryon": ["cv2"],
@@ -84,6 +86,21 @@ class Engine:
                 reasons.append(e.reason)
         return False, " | ".join(reasons)
 
+    def _paired_ok(self, kinds: list[str]) -> tuple[bool, str]:
+        """True if SDXL base + all SDXL adapters, or SD 1.5 dev base + all dev adapters, are deployable+installed."""
+        reasons = []
+        for base, suffix in (("base", ""), ("base_dev", "_dev")):
+            missing = []
+            for task in [base] + [k + suffix for k in kinds]:
+                try:
+                    self.reg.resolve(task)
+                except EngineUnavailable as e:
+                    missing.append(e.reason)
+            if not missing:
+                return True, ""
+            reasons.append(" & ".join(missing))
+        return False, " | ".join(reasons)
+
     def job_type_status(self, job_type: str) -> tuple[bool, str]:
         if job_type in NEEDS_TORCH:
             ok, why = self.rt.status()
@@ -94,6 +111,10 @@ class Engine:
             return False, f"missing Python package(s): {', '.join(missing)}"
         if job_type == "lora_training" and self.rt.device != "cuda":
             return False, "LoRA training requires a CUDA GPU"
+        if job_type in PAIRED:
+            ok, why = self._paired_ok(PAIRED[job_type])
+            if not ok:
+                return False, why
         for req in REQUIREMENTS[job_type]:
             ok, why = self._req_ok(req)
             if not ok:

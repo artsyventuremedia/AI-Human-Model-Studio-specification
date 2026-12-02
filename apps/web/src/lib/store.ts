@@ -5,7 +5,13 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { User } from "./types";
 
-export const DEFAULT_API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+// NEXT_PUBLIC_API_URL: an absolute origin (e.g. https://api.example.com), or "same-origin" when the web app and API
+// are served from one host behind a reverse proxy (Docker/NGINX deployment).
+const ENV_API_URL = process.env.NEXT_PUBLIC_API_URL;
+export const DEFAULT_API_URL =
+  ENV_API_URL === "same-origin"
+    ? typeof window !== "undefined" ? window.location.origin : ""
+    : ENV_API_URL || "http://localhost:8000";
 
 export interface AppState {
   accessToken: string | null;

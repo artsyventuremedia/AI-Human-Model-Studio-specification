@@ -43,12 +43,15 @@ if [[ "$SKIP_ASSETS" != "1" ]]; then
     log "Mirroring object storage bucket ${IMS_S3_BUCKET:-ims-assets}"
     if [[ "$BACKUP_MODE" == "compose" ]]; then
       docker run --rm --network ims_internal -v "$OUT":/backup \
-        -e MC_HOST_src="http://${IMS_S3_ACCESS_KEY}:${IMS_S3_SECRET_KEY}@minio:9000" \
-        minio/mc:latest mirror --quiet "src/${IMS_S3_BUCKET:-ims-assets}" /backup/assets
+        -e RCLONE_CONFIG_S3_TYPE=s3 -e RCLONE_CONFIG_S3_PROVIDER=Other \
+        -e RCLONE_CONFIG_S3_ACCESS_KEY_ID="${IMS_S3_ACCESS_KEY}" -e RCLONE_CONFIG_S3_SECRET_ACCESS_KEY="${IMS_S3_SECRET_KEY}" \
+        -e RCLONE_CONFIG_S3_ENDPOINT="${IMS_S3_ENDPOINT_URL:-http://objectstore:8333}" \
+        rclone/rclone:latest sync "s3:${IMS_S3_BUCKET:-ims-assets}" /backup/assets
     else
-      command -v mc >/dev/null || { echo "mc (MinIO client) required for direct mode"; exit 1; }
-      MC_HOST_src="${S3_BACKUP_SOURCE_URL:?set S3_BACKUP_SOURCE_URL=https://KEY:SECRET@host}" \
-        mc mirror --quiet "src/${IMS_S3_BUCKET:-ims-assets}" "$OUT/assets"
+      command -v rclone >/dev/null || { echo "rclone required for direct mode (https://rclone.org)"; exit 1; }
+      RCLONE_CONFIG_S3_TYPE=s3 RCLONE_CONFIG_S3_PROVIDER=Other RCLONE_CONFIG_S3_ACCESS_KEY_ID="${IMS_S3_ACCESS_KEY:?}" \
+      RCLONE_CONFIG_S3_SECRET_ACCESS_KEY="${IMS_S3_SECRET_KEY:?}" RCLONE_CONFIG_S3_ENDPOINT="${IMS_S3_ENDPOINT_URL:?}" \
+        rclone sync "s3:${IMS_S3_BUCKET:-ims-assets}" "$OUT/assets"
     fi
   else
     log "Copying local storage volume"

@@ -49,7 +49,7 @@ if ($LASTEXITCODE -ne 0) { throw 'pg_restore failed' }
 
 if ($WithAssets -and (Test-Path (Join-Path $BackupPath 'assets'))) {
   $bucket = if ($env:IMS_S3_BUCKET) { $env:IMS_S3_BUCKET } else { 'ims-assets' }
-  docker run --rm --network ims_internal -v "$(Join-Path $BackupPath 'assets'):/restore:ro" -e "MC_HOST_dst=http://$($env:IMS_S3_ACCESS_KEY):$($env:IMS_S3_SECRET_KEY)@minio:9000" minio/mc:latest mirror --overwrite /restore "dst/$bucket"
+  docker run --rm --network ims_internal -v "$(Join-Path $BackupPath 'assets'):/restore:ro" -e RCLONE_CONFIG_S3_TYPE=s3 -e RCLONE_CONFIG_S3_PROVIDER=Other -e "RCLONE_CONFIG_S3_ACCESS_KEY_ID=$($env:IMS_S3_ACCESS_KEY)" -e "RCLONE_CONFIG_S3_SECRET_ACCESS_KEY=$($env:IMS_S3_SECRET_KEY)" -e "RCLONE_CONFIG_S3_ENDPOINT=$(if ($env:IMS_S3_ENDPOINT_URL) { $env:IMS_S3_ENDPOINT_URL } else { 'http://objectstore:8333' })" rclone/rclone:latest copy /restore "s3:$bucket"
   if ($LASTEXITCODE -ne 0) { throw 'Asset restore failed' }
 }
 

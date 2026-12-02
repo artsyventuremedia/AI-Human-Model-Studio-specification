@@ -3,23 +3,27 @@
 The source of truth is [`ai-engine/model-registry/models.yaml`](../../ai-engine/model-registry/models.yaml). The
 API seeds its registry from the same file. Generated from it:
 
-| Model | Tasks | Source | License | Commercial use | VRAM min / rec. (GB, unbenchmarked) |
-|---|---|---|---|---|---|
-| sdxl-base | txt2img, img2img, identity, photoshoot, variation, relight, color_variation | `stabilityai/stable-diffusion-xl-base-1.0` | CreativeML Open RAIL++-M | **allowed** | 10 / 24 |
-| sd15-dev | txt2img, img2img, variation | `stable-diffusion-v1-5/stable-diffusion-v1-5` | CreativeML Open RAIL-M | **allowed** | 4 / 8 |
-| sdxl-inpaint | inpaint, outpaint, remove_object, replace_background, face_refine, tryon, color_variation | `diffusers/stable-diffusion-xl-1.0-inpainting-0.1` | CreativeML Open RAIL++-M | **allowed** | 10 / 24 |
-| ip-adapter-plus-face-sdxl | identity, photoshoot, tryon | `h94/IP-Adapter` | Apache-2.0 | **allowed** | 2 / 2 |
-| ip-adapter-plus-sdxl | tryon | `h94/IP-Adapter` | Apache-2.0 | **allowed** | 2 / 2 |
-| controlnet-openpose-sdxl | photoshoot, identity | `thibaud/controlnet-openpose-sdxl-1.0` | see model card | **review_required** | 3 / 4 |
-| rembg-u2net | remove_background, product_cutout, replace_background, tryon | `rembg:u2net` | Apache-2.0 | **allowed** | 0 / 0 |
-| realesrgan-x4plus | upscale, restore | `https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth` | BSD-3-Clause | **allowed** | 2 / 4 |
-| sd-x4-upscaler | upscale | `stabilityai/stable-diffusion-x4-upscaler` | CreativeML Open RAIL++-M | **allowed** | 8 / 16 |
-| falconsai-nsfw | safety | `Falconsai/nsfw_image_detection` | Apache-2.0 | **allowed** | 1 / 1 |
-| clip-vit-h-face-similarity | quality | `laion/CLIP-ViT-H-14-laion2B-s32B-b79K` | MIT | **allowed** | 2 / 4 |
-| insightface-antelopev2 |  | `insightface/antelopev2` | Non-commercial research only | **prohibited** | - / - |
-| idm-vton |  | `yisol/IDM-VTON` | CC BY-NC-SA 4.0 | **prohibited** | - / - |
-| ootdiffusion |  | `levihsu/OOTDiffusion` | CC BY-NC-SA 4.0 | **prohibited** | - / - |
-| catvton |  | `zhengchong/CatVTON` | CC BY-NC-SA 4.0 | **prohibited** | - / - |
+| Model | Task | Source | License | Commercial use | VRAM min / rec. (GB, unbenchmarked) | Checksum |
+|---|---|---|---|---|---|---|
+| sdxl-base | base | `stabilityai/stable-diffusion-xl-base-1.0` | CreativeML Open RAIL++-M | **allowed** | 10 / 24 | — |
+| sd15-dev | base_dev | `stable-diffusion-v1-5/stable-diffusion-v1-5` | CreativeML Open RAIL-M | **allowed** | 4 / 8 | ✅ pinned |
+| sdxl-inpaint | inpaint | `diffusers/stable-diffusion-xl-1.0-inpainting-0.1` | CreativeML Open RAIL++-M | **allowed** | 10 / 24 | — |
+| sd15-inpaint-dev | inpaint_dev | `stable-diffusion-v1-5/stable-diffusion-inpainting` | CreativeML Open RAIL-M | **allowed** | 4 / 6 | ✅ pinned |
+| ip-adapter-plus-face-sdxl | identity | `h94/IP-Adapter` | Apache-2.0 | **allowed** | 2 / 2 | — |
+| ip-adapter-plus-sdxl | garment | `h94/IP-Adapter` | Apache-2.0 | **allowed** | 2 / 2 | — |
+| ip-adapter-sd15-dev | identity_dev | `h94/IP-Adapter` | Apache-2.0 | **allowed** | 1 / 2 | ✅ pinned |
+| ip-adapter-plus-sd15-garment-dev | garment_dev | `h94/IP-Adapter` | Apache-2.0 | **allowed** | 1 / 2 | ✅ pinned |
+| controlnet-openpose-sdxl | pose | `thibaud/controlnet-openpose-sdxl-1.0` | see model card | **review_required** | 3 / 4 | — |
+| rembg-u2net | segmentation | `rembg:u2net` | Apache-2.0 | **allowed** | 0 / 0 | ✅ pinned |
+| rembg-u2net-cloth-seg | cloth_segmentation | `rembg:u2net_cloth_seg` | MIT | **allowed** | 0 / 0 | ✅ pinned |
+| realesrgan-x4plus | upscale | `https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth` | BSD-3-Clause | **allowed** | 2 / 4 | — |
+| sd-x4-upscaler | upscale_diffusion | `stabilityai/stable-diffusion-x4-upscaler` | CreativeML Open RAIL++-M | **allowed** | 8 / 16 | — |
+| falconsai-nsfw | safety | `Falconsai/nsfw_image_detection` | Apache-2.0 | **allowed** | 1 / 1 | — |
+| clip-vit-h-face-similarity | face_similarity | `laion/CLIP-ViT-H-14-laion2B-s32B-b79K` | MIT | **allowed** | 2 / 4 | — |
+| insightface-antelopev2 | face_embedding | `insightface/antelopev2` | Non-commercial research only | **prohibited** | - / - | — |
+| idm-vton | tryon_model | `yisol/IDM-VTON` | CC BY-NC-SA 4.0 | **prohibited** | - / - | — |
+| ootdiffusion | tryon_model | `levihsu/OOTDiffusion` | CC BY-NC-SA 4.0 | **prohibited** | - / - | — |
+| catvton | tryon_model | `zhengchong/CatVTON` | CC BY-NC-SA 4.0 | **prohibited** | - / - | — |
 
 ## Policy
 * `allowed`: may be installed and activated after a recorded legal review.

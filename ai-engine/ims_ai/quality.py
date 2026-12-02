@@ -118,23 +118,74 @@ def crop_to_mask(img: Image.Image, mask: Image.Image) -> Image.Image:
     return img.crop(bbox) if bbox else img
 
 
+_LBP_OFFSETS = [(-1, -1), (-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1)]
+
+
+def texture_signature(img: Image.Image, mask: Image.Image | None, bins: int = 12) -> tuple:
+    """Pose-invariant texture descriptor of a masked region: magnitude-weighted gradient-orientation histogram,
+    8-neighbour local-binary-pattern histogram and edge density. Captures pattern, print, weave and stitching
+    without requiring the garment to be pixel-aligned with the product photo."""
+    a = np.asarray(img.convert("L"), dtype=np.float32) / 255.0
+    if mask is not None:
+        # Measure the fabric interior only: the silhouette outline is shape, not texture (erode ~3 px).
+        from PIL import ImageFilter
+
+        m = np.asarray(mask.convert("L").resize(img.size).filter(ImageFilter.MinFilter(7))) > 127
+        if not m.any():
+            m = np.asarray(mask.convert("L").resize(img.size)) > 127
+    else:
+        m = np.ones_like(a, dtype=bool)
+    gy, gx = np.gradient(a)
+    mag = np.hypot(gx, gy)
+    ang = np.arctan2(gy, gx) % np.pi
+    edges = m & (mag > 0.02)
+    h_or, _ = np.histogram(ang[edges], bins=bins, range=(0, np.pi), weights=mag[edges])
+    c = a[1:-1, 1:-1]
+    code = np.zeros_like(c, dtype=np.int32)
+    for k, (dy, dx) in enumerate(_LBP_OFFSETS):
+        code |= (a[1 + dy:a.shape[0] - 1 + dy, 1 + dx:a.shape[1] - 1 + dx] >= c).astype(np.int32) << k
+    h_lbp = np.bincount(code[m[1:-1, 1:-1]].ravel(), minlength=256).astype(float)
+    density = edges.sum() / max(1, m.sum())
+    return h_or / (h_or.sum() + 1e-9), h_lbp / (h_lbp.sum() + 1e-9), float(density)
+
+
+def texture_similarity(a: tuple, b: tuple) -> float:
+    """0..1 (histogram intersections + edge-density agreement)."""
+    (oa, la, da), (ob, lb, db) = a, b
+    flat_a, flat_b = oa.sum() < 1e-6, ob.sum() < 1e-6
+    if flat_a and flat_b:  # both plain/untextured (e.g. a solid-colour tee): orientation and density agree
+        orient, dens = 1.0, 1.0
+    else:
+        orient = 0.0 if (flat_a or flat_b) else float(np.minimum(oa, ob).sum())
+        dens = 1.0 - abs(da - db) / max(da, db, 1e-6)
+    return float(0.4 * orient + 0.4 * np.minimum(la, lb).sum() + 0.2 * dens)
+
+
 def garment_fidelity(output: Image.Image, garment_mask: Image.Image | None, garment_profile: dict | None,
-                     garment_image: Image.Image | None, max_delta_e: float = 12.0, min_ssim: float = 0.25) -> dict:
-    """Compare the generated garment region with the uploaded product."""
+                     garment_image: Image.Image | None, max_delta_e: float = 12.0, min_texture: float = 0.85) -> dict:
+    """Compare the generated garment region with the uploaded product.
+
+    Gates: colour (CIEDE2000 between dominant palettes) and texture (alignment-free signature). Pixel-aligned SSIM
+    is reported for information only: a garment worn on a posed body is never aligned with its flat product photo,
+    so SSIM flags nearly every valid try-on. min_texture=0.85 is a provisional threshold calibrated on a small
+    sample (correct 0.90 vs wrong-garment 0.81 / broken 0.60) - recalibrate on your own catalogue."""
     region_palette = dominant_colors(output, garment_mask)
     ref_palette = (garment_profile or {}).get("dominant") or (dominant_colors(garment_image) if garment_image else [])
     de = palette_delta_e(ref_palette, region_palette)
-    s = None
+    s = tex = None
     if garment_image is not None and garment_mask is not None:
-        s = ssim(crop_to_mask(garment_image.convert("RGB"), garment_image.getchannel("A")
-                              if garment_image.mode == "RGBA" else Image.new("L", garment_image.size, 255)),
-                 crop_to_mask(output.convert("RGB"), garment_mask))
+        g_alpha = (garment_image.getchannel("A") if garment_image.mode == "RGBA"
+                   else Image.new("L", garment_image.size, 255))
+        s = ssim(crop_to_mask(garment_image.convert("RGB"), g_alpha), crop_to_mask(output.convert("RGB"), garment_mask))
+        tex = texture_similarity(texture_signature(garment_image, g_alpha), texture_signature(output, garment_mask))
     flags = []
     if not np.isnan(de) and de > max_delta_e:
         flags.append("garment_color_drift")
-    if s is not None and s < min_ssim:
-        flags.append("garment_structure_drift")
-    return {"delta_e": None if np.isnan(de) else round(de, 2), "ssim": None if s is None else round(s, 3),
+    if tex is not None and tex < min_texture:
+        flags.append("garment_texture_drift")
+    return {"delta_e": None if np.isnan(de) else round(de, 2),
+            "texture_similarity": None if tex is None else round(tex, 3),
+            "ssim": None if s is None else round(s, 3),  # informational only
             "passed": not flags, "flags": flags}
 
 
@@ -148,15 +199,35 @@ class IdentityScorer:
         self.runtime, self.registry, self.faces = runtime, registry, face_detector
         self._model = None
 
+    def _encoder_path(self):
+        """Dedicated CLIP ViT-H entry if installed; otherwise reuse the IP-Adapter's image encoder, which is the same
+        CLIP ViT-H/14 vision tower (avoids a duplicate multi-GB download)."""
+        try:
+            e = self.registry.resolve("face_similarity")
+            return e.path, True
+        except EngineUnavailable as primary:
+            for task in ("identity", "identity_dev"):
+                try:
+                    e = self.registry.resolve(task)
+                except EngineUnavailable:
+                    continue
+                folder = e.install_config.get("image_encoder_folder")
+                if folder and (e.path / folder / "config.json").exists():
+                    return e.path / folder, False
+            raise primary
+
     def _load(self):
-        entry = self.registry.resolve("face_similarity")
+        path, has_processor = self._encoder_path()
         from transformers import CLIPImageProcessor, CLIPVisionModelWithProjection
 
         def loader():
-            model = CLIPVisionModelWithProjection.from_pretrained(entry.path, use_safetensors=True)
-            return model.to(self.runtime.device), CLIPImageProcessor.from_pretrained(entry.path)
+            model = CLIPVisionModelWithProjection.from_pretrained(path, use_safetensors=True)
+            # IP-Adapter encoder folders ship no preprocessor config; CLIPImageProcessor defaults are the standard
+            # CLIP 224px resize/center-crop + OpenAI mean/std used by ViT-H/14.
+            proc = CLIPImageProcessor.from_pretrained(path) if has_processor else CLIPImageProcessor()
+            return model.to(self.runtime.device), proc
 
-        return self.runtime.get("clip_face_similarity", loader, est_gb=2.5)
+        return self.runtime.get(f"clip_face_similarity:{path}", loader, est_gb=2.5)
 
     def embed(self, img: Image.Image) -> np.ndarray | None:
         crop = self.faces.largest_face_crop(img)

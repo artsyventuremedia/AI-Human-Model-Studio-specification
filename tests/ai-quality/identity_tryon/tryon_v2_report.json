@@ -1,0 +1,19 @@
+{
+  "garment_qc": {
+    "delta_e": 6.01,
+    "ssim": 0.064,
+    "passed": false,
+    "flags": [
+      "garment_structure_drift"
+    ]
+  },
+  "flags": [
+    "garment_structure_drift",
+    "needs_review"
+  ],
+  "identity_similarity_result": 0.7564705014228821,
+  "identity_similarity_input": 0.7592868804931641,
+  "face_mean_abs_pixel_change": 0.0,
+  "mask_fraction": 0.317,
+  "seconds": 428.6
+}

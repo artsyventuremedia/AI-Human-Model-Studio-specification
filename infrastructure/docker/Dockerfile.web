@@ -1,29 +1,41 @@
-# Next.js web app (standalone output). Build from repo root:
+# Next.js web app (standalone output) built from the npm workspace.
 #   docker build -f infrastructure/docker/Dockerfile.web -t ims-web .
-# Requires `output: "standalone"` in apps/web/next.config.*
+# The web app depends on workspace packages (@ims/api-client, @ims/shared-types) that are shipped as TypeScript
+# source and compiled by Next (transpilePackages), so the build needs the workspace manifests + lockfile.
 FROM node:22-alpine AS deps
-WORKDIR /app
-COPY apps/web/package.json apps/web/package-lock.json* ./
-RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+WORKDIR /repo
+COPY package.json package-lock.json ./
+COPY apps/web/package.json apps/web/
+COPY apps/desktop/package.json apps/desktop/
+COPY packages/api-client/package.json packages/api-client/
+COPY packages/shared-types/package.json packages/shared-types/
+RUN npm ci --workspace @ims/web --include-workspace-root=false --no-audit --no-fund
 
 FROM node:22-alpine AS build
-WORKDIR /app
+WORKDIR /repo
 ENV NEXT_TELEMETRY_DISABLED=1
-ARG NEXT_PUBLIC_API_BASE_URL=/api/v1
-ENV NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
-COPY --from=deps /app/node_modules ./node_modules
-COPY apps/web/ ./
-RUN npm run build
+# Browser calls the API on the same origin (NGINX routes /api to the API service).
+ARG NEXT_PUBLIC_API_URL=same-origin
+ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+COPY --from=deps /repo/node_modules ./node_modules
+COPY package.json package-lock.json ./
+COPY packages/ ./packages/
+COPY apps/web/ ./apps/web/
+RUN npm run build --workspace @ims/web \
+ && mkdir -p apps/web/public \
+ && SERVER=$(find apps/web/.next/standalone -name server.js -not -path "*/node_modules/*" | head -1) \
+ && echo "standalone server: $SERVER" && test -n "$SERVER"
 
 FROM node:22-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 RUN addgroup -S -g 10001 ims && adduser -S -u 10001 -G ims ims
-COPY --from=build --chown=ims:ims /app/.next/standalone ./
-COPY --from=build --chown=ims:ims /app/.next/static ./.next/static
-COPY --from=build --chown=ims:ims /app/public ./public
+# In a workspace, Next writes the standalone server under .next/standalone/apps/web/.
+COPY --from=build --chown=ims:ims /repo/apps/web/.next/standalone ./
+COPY --from=build --chown=ims:ims /repo/apps/web/.next/static ./apps/web/.next/static
+COPY --from=build --chown=ims:ims /repo/apps/web/public ./apps/web/public
 USER ims
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD wget -qO- http://127.0.0.1:3000/ >/dev/null || exit 1
-CMD ["node", "server.js"]
+CMD ["sh", "-c", "if [ -f apps/web/server.js ]; then exec node apps/web/server.js; else exec node server.js; fi"]

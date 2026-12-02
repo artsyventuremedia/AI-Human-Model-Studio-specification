@@ -70,3 +70,20 @@ def test_garment_fidelity_pass_and_color_drift():
     ImageDraw.Draw(out_bad).rectangle((50, 80, 150, 200), fill=(30, 140, 40))
     bad = garment_fidelity(out_bad, mask, profile, garment)
     assert not bad["passed"] and "garment_color_drift" in bad["flags"]
+
+
+def test_texture_similarity_is_pose_invariant_but_detects_lost_detail():
+    from PIL import ImageFilter
+
+    from ims_ai.quality import texture_signature, texture_similarity
+
+    rng = np.random.default_rng(0)
+    stripes = np.zeros((96, 96, 3), np.uint8)
+    stripes[:, ::6] = 255  # vertical stripes pattern
+    stripes = np.clip(stripes.astype(int) + rng.integers(0, 20, stripes.shape), 0, 255).astype(np.uint8)
+    garment = Image.fromarray(stripes)
+    shifted = Image.fromarray(np.roll(stripes, 17, axis=1))  # same pattern, different placement (pose change)
+    blurred = garment.filter(ImageFilter.GaussianBlur(4))  # pattern lost (broken try-on)
+    sig = texture_signature(garment, None)
+    assert texture_similarity(sig, texture_signature(shifted, None)) > 0.9
+    assert texture_similarity(sig, texture_signature(blurred, None)) < 0.85

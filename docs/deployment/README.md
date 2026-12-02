@@ -6,7 +6,7 @@
 |---|---|
 | Application host | Linux x86-64, 8 vCPU, 32 GB RAM, 200 GB SSD, Docker 24+ with Compose v2 |
 | GPU host (per worker) | NVIDIA GPU (see the sizing notes below), recent driver, NVIDIA Container Toolkit |
-| Object storage | S3-compatible (MinIO is included, or AWS S3 / Ceph / R2) |
+| Object storage | S3-compatible (SeaweedFS is included, or AWS S3 / Ceph / R2) |
 | Database | PostgreSQL 16 (the bundled container, or managed) |
 | DNS / TLS | a domain and a TLS certificate for NGINX |
 
@@ -19,16 +19,33 @@ promises about generation speed.
 
 ```bash
 git clone <repo> ims && cd ims
-cp .env.example .env            # fill in every secret; generate keys as described inside the file
-# IMS_ENCRYPTION_KEY: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-docker compose build
-docker compose up -d            # postgres, redis, minio, migrate (alembic + seed), api, celery, web, nginx
+scripts/generate-env.sh --admin-email admin@yourco.com   # .env with random secrets for every placeholder (mode 600)
+#   then set IMS_PUBLIC_BASE_URL / IMS_CORS_ORIGINS to your domain
+scripts/self-signed-cert.sh studio.yourco.com              # testing only - install a real certificate for production
+#   (infrastructure/nginx/certs/fullchain.pem + privkey.pem)
+docker compose up -d --build    # postgres, redis, objectstore (SeaweedFS S3), clamav, migrate, api, celery, web, nginx
+docker compose ps               # all services should report "healthy" (ClamAV needs a few minutes for signatures)
 docker compose --profile monitoring up -d       # prometheus, grafana, exporters
-docker compose exec api python -m app.cli create-admin admin@yourco.com
 ```
 
 The `migrate` one-shot service runs `alembic upgrade head` and the idempotent seed before the API starts. Schema
-changes always go through Alembic.
+changes always go through Alembic. The bootstrap admin printed by `generate-env.sh` should change its password at
+first login, or create admins with `docker compose exec api python -m app.cli create-admin you@yourco.com`.
+
+**Verified deployment (2026-12-02):**
+- **Environment:** Docker Engine 29.1 + Compose 2.40 on Ubuntu 26.04 (WSL2). All 9 services became healthy.
+- **Smoke test:** `tests/deploy/compose_smoke.py https://<host> <admin> <password>` passed 16/16. It covers:
+  - HTTPS with HSTS, and HTTP→HTTPS redirect
+  - admin login, registration and seeded data
+  - an upload stored in S3 storage and served back through a signed URL
+  - the EICAR test file rejected by the real ClamAV
+  - a generation job queued with the honest no-GPU message
+  - an encrypted backup completed through Celery
+  - metrics not publicly exposed
+- **`scripts/backup.sh`:** produced an AES-256 database dump plus an rclone mirror of the bucket.
+
+**Object storage:** MinIO no longer publishes community container images, so Compose ships **SeaweedFS** (Apache-2.0,
+S3 API). Any S3 service works instead: set `IMS_S3_ENDPOINT_URL` and the keys, and remove the `objectstore` service.
 
 ## 3. GPU workers
 
@@ -75,10 +92,10 @@ managed PostgreSQL and Redis, HPA, GPU node pools and ingress.
 ## 6. Security checklist (production)
 
 - [ ] Every secret in `.env` / Kubernetes secrets is unique and random: `IMS_SECRET_KEY`, `IMS_ENCRYPTION_KEY`,
-      `IMS_WORKER_TOKEN`, the database, MinIO and the backup key.
+      `IMS_WORKER_TOKEN`, the database, S3 object storage and the backup key.
 - [ ] TLS certificate installed in NGINX; HSTS enabled.
 - [ ] `IMS_ENVIRONMENT=production`, and `IMS_CORS_ORIGINS` limited to your web origin.
-- [ ] Postgres, Redis and MinIO on the internal network only.
+- [ ] Postgres, Redis and object storage on the internal network only.
 - [ ] Worker endpoint allow-list configured (`infrastructure/nginx/worker-allowlist.conf`).
 - [ ] An admin with MFA enabled; `require_mfa` policy set for enterprise orgs.
 - [ ] Malware scanning: put ClamAV or an equivalent in front of uploads if your threat model requires it. Uploads
@@ -90,8 +107,8 @@ managed PostgreSQL and Redis, HPA, GPU node pools and ingress.
 
 | What | How |
 |---|---|
-| Database | Nightly Celery task (`app.tasks.scheduled_backup`) uploads `pg_dump` → gzip → Fernet-encrypted copies to `backups/` in object storage; *Admin → Backups* starts one on demand. `scripts/backup.sh` also does pg_dump + AES-256 (openssl) + `mc mirror` of the bucket, with retention. |
-| Object storage | Use bucket versioning/replication (MinIO site replication or S3 CRR), plus `scripts/backup.sh`. |
+| Database | Nightly Celery task (`app.tasks.scheduled_backup`) uploads `pg_dump` → gzip → Fernet-encrypted copies to `backups/` in object storage; *Admin → Backups* starts one on demand. `scripts/backup.sh` also does pg_dump + AES-256 (openssl) + `rclone sync` of the bucket, with retention. |
+| Object storage | Use bucket versioning/replication (SeaweedFS replication or S3 CRR), plus `scripts/backup.sh`. |
 | Restore | `scripts/restore.sh --confirm <backup file>` (decrypt → `pg_restore --clean`). Then run `alembic upgrade head` to bring older backups up to the current schema. |
 | Drill | At least once a quarter: restore into a staging stack, run `scripts/run-tests.sh` plus a manual login, and check that a recent image is visible. |
 

@@ -36,13 +36,37 @@ The product never promises perfect identity preservation. The UI shows similarit
 The well-known open try-on models (IDM-VTON, OOTDiffusion, CatVTON) are released under **CC BY-NC-SA**, which
 prohibits commercial use, so they're registered as `prohibited`. The commercial pipeline is:
 
-1. Segment the garment region on the target. For a new image, use the model's identity plus a garment
-   description; for outfit replacement, segment the existing image with human parsing.
-2. Inpaint that region with SDXL Inpainting, conditioned on the product image through IP-Adapter Plus
-   (Apache-2.0), at `preserve_strength`.
-3. Run **garment QC:** CIEDE2000 colour difference between the product's dominant colours (`products.color_profile`)
-   and the generated garment region, plus SSIM of texture patches. Results are stored in
-   `generated_assets.quality.garment`; failures are flagged and await human review (`review_status`).
+1. **Segment the garment region** with the U²-Net cloth-parsing model (`rembg-u2net-cloth-seg`, MIT). It returns
+   upper-body, lower-body and full-outfit masks, and product categories map onto them. Accessories, or images where
+   the parser finds nothing, fall back to a person-silhouette proportion heuristic.
+2. **Protect the face:** detected faces, plus a 25% margin, are always removed from the garment mask. Verified:
+   zero face pixels changed. This was added after the proportion heuristic covered a reclining model's face.
+3. **Inpaint** the masked region with an inpainting model whose architecture matches the base: SDXL Inpainting
+   in production, SD 1.5 Inpainting for dev/CPU. It's conditioned on the product image through IP-Adapter Plus
+   (Apache-2.0) at `preserve_strength`, plus the identity adapter.
+4. **Run garment QC** with two gates, stored in `generated_assets.quality.garment`:
+   * colour: CIEDE2000 between the product's dominant colours and the generated region (≤ 12)
+   * texture: an alignment-free signature (gradient-orientation and LBP histograms plus edge density, measured on
+     the fabric interior) with similarity ≥ 0.85
+
+   Pixel-aligned SSIM is reported for information only, because a garment on a posed body is never aligned with
+   its flat product photo, so SSIM would flag nearly every valid result. Failures await human review
+   (`review_status`). The thresholds are provisional, calibrated on a small sample; recalibrate on your catalogue.
 
 If a commercially licensed dedicated try-on model becomes available, add it to the registry with task `tryon`.
 The handler selects it automatically, with no API change.
+
+## Architecture pairing (added 2026-12-02)
+
+IP-Adapters and inpainting weights only work with the base architecture they were trained for. The engine pairs
+them automatically:
+
+| Base | Identity / garment adapters | Inpainting |
+|---|---|---|
+| `base` (SDXL) | `identity` / `garment` | `inpaint` |
+| `base_dev` (SD 1.5) | `identity_dev` / `garment_dev` | `inpaint_dev` |
+
+A job type is advertised only when a complete pair is installed. Adapter state is tracked on the **shared UNet**,
+not on individual pipelines, because `from_pipe()` pipelines share one UNet. The identity scorer reuses the
+IP-Adapter's CLIP ViT-H/14 image encoder when the dedicated scorer model isn't installed, which avoids a duplicate
+multi-GB download. Real-weight results are in `tests/ai-quality/CPU_VERIFICATION.md`.

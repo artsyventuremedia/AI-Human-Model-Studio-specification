@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Encrypted backup of the Docker Compose deployment (PostgreSQL + MinIO assets) from Windows.
+  Encrypted backup of the Docker Compose deployment (PostgreSQL + S3 object-storage assets) from Windows.
 .DESCRIPTION
   Requires Docker Desktop. Encryption runs inside a container with openssl, so no local openssl is needed.
   Output: $env:BACKUP_DIR\<timestamp>\db.dump.gz.enc (+ .sha256) and assets\
@@ -48,7 +48,7 @@ $hash = (Get-FileHash (Join-Path $Out 'db.dump.gz.enc') -Algorithm SHA256).Hash.
 if (-not $SkipAssets) {
   $bucket = if ($env:IMS_S3_BUCKET) { $env:IMS_S3_BUCKET } else { 'ims-assets' }
   Write-Host "[backup] Mirroring bucket $bucket"
-  docker run --rm --network ims_internal -v "${Out}:/backup" -e "MC_HOST_src=http://$($env:IMS_S3_ACCESS_KEY):$($env:IMS_S3_SECRET_KEY)@minio:9000" minio/mc:latest mirror --quiet "src/$bucket" /backup/assets
+  docker run --rm --network ims_internal -v "${Out}:/backup" -e RCLONE_CONFIG_S3_TYPE=s3 -e RCLONE_CONFIG_S3_PROVIDER=Other -e "RCLONE_CONFIG_S3_ACCESS_KEY_ID=$($env:IMS_S3_ACCESS_KEY)" -e "RCLONE_CONFIG_S3_SECRET_ACCESS_KEY=$($env:IMS_S3_SECRET_KEY)" -e "RCLONE_CONFIG_S3_ENDPOINT=$(if ($env:IMS_S3_ENDPOINT_URL) { $env:IMS_S3_ENDPOINT_URL } else { 'http://objectstore:8333' })" rclone/rclone:latest sync "s3:$bucket" /backup/assets
   if ($LASTEXITCODE -ne 0) { throw 'Asset mirror failed' }
 }
 

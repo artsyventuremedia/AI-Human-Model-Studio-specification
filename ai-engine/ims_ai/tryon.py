@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import logging
 
+import numpy as np
 from PIL import Image
 
 from ims_ai.common import Output, ProgressFn, noop_progress
-from ims_ai.errors import EngineUnavailable
-from ims_ai.identity import ensure_ip_adapters
+from ims_ai.errors import EngineUnavailable, InvalidInput
+from ims_ai.identity import adapter_task, ensure_ip_adapters
 from ims_ai.quality import garment_fidelity
 
 log = logging.getLogger("ims_ai.tryon")
@@ -52,7 +53,8 @@ class TryOnEngine:
         garment_rgb = Image.new("RGB", garment_rgba.size, (255, 255, 255))
         garment_rgb.paste(garment_rgba, mask=garment_rgba.getchannel("A"))
         pipe = self.editor.inpaint_pipe()
-        tasks = ("garment", "identity") if references else ("garment",)
+        g, i = adapter_task(self.identity.gen, "garment"), adapter_task(self.identity.gen, "identity")
+        tasks = (g, i) if references else (g,)
         try:
             ensure_ip_adapters(pipe, self.rt, self.reg, tasks)
             pipe.set_ip_adapter_scale([preserve_strength, 0.6][:len(tasks)])
@@ -64,6 +66,10 @@ class TryOnEngine:
         outs = []
         for i, person in enumerate(persons):
             mask = self.seg.garment_mask(person.image, category)
+            # Identity protection: the face must never be inside a garment mask, whatever the pose or parser output.
+            mask = self.seg.exclude_regions(mask, self.identity.scorer.faces.detect(person.image))
+            if not np.asarray(mask).any():
+                raise InvalidInput("Could not locate the garment area on this image")
             kw = {"ip_adapter_image": ip_images} if ip_images else {}
             res = self.editor.inpaint(
                 person.image, mask, prompt, negative + ", distorted pattern, wrong logo, altered print",

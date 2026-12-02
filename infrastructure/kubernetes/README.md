@@ -25,7 +25,7 @@ kubectl apply -k infrastructure/kubernetes/overlays/production
 PostgreSQL and Redis are **not** deployed by these manifests. Use managed services (RDS/Cloud SQL/Azure Database
 for PostgreSQL 16, ElastiCache/Memorystore for Redis 7) with automated backups, encryption at rest and private
 networking. If you must self-host, use a mature operator (CloudNativePG, Redis Operator) rather than plain
-StatefulSets. Object storage should be S3, GCS (S3 interop) or MinIO, with server-side encryption.
+StatefulSets. Object storage should be S3, GCS (S3 interop) or a self-hosted S3 store (SeaweedFS, Ceph), with server-side encryption.
 
 Replace the placeholder CIDRs (`10.0.0.0/8`) in `base/networkpolicies.yaml` with the real private ranges of your
 managed data services.

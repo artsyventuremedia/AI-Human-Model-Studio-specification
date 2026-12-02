@@ -54,6 +54,7 @@ def _fake_hub(monkeypatch, payload: bytes):
 def test_install_records_checksum_and_blocks_pickles(monkeypatch):
     calls = _fake_hub(monkeypatch, b"weights-v1")
     e = Registry().by_name("sd15-dev")
+    e.checksum_sha256 = None  # exercise the unpinned path (the real entry is pinned to the verified weights)
     rec = install_models.install(e)
     assert calls["repo_id"] == "stable-diffusion-v1-5/stable-diffusion-v1-5"
     assert "*.bin" in calls["ignore"] and "*.ckpt" in calls["ignore"]
@@ -79,3 +80,19 @@ def test_tree_digest_is_stable(tmp_path):
     assert d1 == install_models.tree_digest(tmp_path)
     (tmp_path / "b.safetensors").write_bytes(b"3")
     assert install_models.tree_digest(tmp_path) != d1
+
+
+def test_install_refuses_when_no_weight_files_arrive(monkeypatch):
+    """Regression: a pattern/variant mismatch used to download only configs yet mark the model installed."""
+
+    def snapshot_download(repo_id, revision, local_dir, allow_patterns, ignore_patterns, token):
+        from pathlib import Path
+
+        Path(local_dir, "unet").mkdir(parents=True, exist_ok=True)
+        Path(local_dir, "unet", "config.json").write_text("{}")
+
+    monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(snapshot_download=snapshot_download))
+    e = Registry().by_name("sd15-dev")
+    with pytest.raises(install_models.InstallRefused, match="no weight files"):
+        install_models.install(e)
+    assert not e.installed

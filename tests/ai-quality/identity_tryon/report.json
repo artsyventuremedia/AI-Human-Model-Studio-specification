@@ -1,0 +1,57 @@
+{
+  "reference": "tests\\ai-quality\\cpu_verification.png",
+  "size": 512,
+  "steps": 20,
+  "identity": [
+    {
+      "scene": "hotel",
+      "seed": 2026,
+      "identity_similarity": 0.6941742897033691,
+      "baseline_similarity": null,
+      "flags": [
+        "identity_drift"
+      ],
+      "seconds_identity": 256.5,
+      "seconds_baseline": 184.2
+    },
+    {
+      "scene": "street",
+      "seed": 2027,
+      "identity_similarity": null,
+      "baseline_similarity": null,
+      "flags": [
+        "identity_unscored"
+      ],
+      "seconds_identity": 188.8,
+      "seconds_baseline": 178.2
+    },
+    {
+      "scene": "office",
+      "seed": 2028,
+      "identity_similarity": 0.7593297362327576,
+      "baseline_similarity": 0.6388888955116272,
+      "flags": [],
+      "seconds_identity": 238.0,
+      "seconds_baseline": 186.8
+    }
+  ],
+  "tryon": {
+    "garment": {
+      "delta_e": 31.27,
+      "ssim": 0.432,
+      "passed": false,
+      "flags": [
+        "garment_color_drift"
+      ]
+    },
+    "flags": [
+      "garment_color_drift",
+      "needs_review"
+    ],
+    "seconds": 396.6
+  },
+  "identity_mean": 0.7593,
+  "baseline_mean": 0.6389,
+  "identity_gain": 0.1204,
+  "total_seconds": 1633.2
+}

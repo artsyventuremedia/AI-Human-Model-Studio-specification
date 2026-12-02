@@ -22,26 +22,36 @@ def ip_scale(identity_strength: float, quality_mode: str) -> float:
     return max(0.0, min(1.0, identity_strength * QUALITY_SCALE.get(quality_mode, 1.0)))
 
 
+def adapter_task(generator, kind: str) -> str:
+    """Registry task for an IP-Adapter matching the active base model: SDXL -> 'identity'/'garment',
+    SD 1.5 dev base -> 'identity_dev'/'garment_dev'. Adapters only work with the architecture they were trained on."""
+    return kind if generator.is_xl else f"{kind}_dev"
+
+
 def ensure_ip_adapters(pipe, rt, registry, tasks: tuple[str, ...]) -> list[str]:
-    """Load the IP-Adapters for the given registry tasks onto a pipeline (idempotent)."""
+    """Load the IP-Adapters for the given registry tasks onto a pipeline (idempotent).
+
+    Pipelines derived with from_pipe() share one UNet, and IP-Adapter attention processors live on that UNet, so the
+    loaded-adapter state is tracked on the UNet (not the pipeline) to keep every sharing pipeline consistent."""
     entries = [registry.resolve(t) for t in tasks]
     names = tuple(e.name for e in entries)
-    if getattr(pipe, "_ims_ip", None) == names:
+    unet = pipe.unet
+    if getattr(unet, "_ims_ip", None) == names and getattr(pipe, "image_encoder", None) is not None:
         return list(names)
-    if getattr(pipe, "_ims_ip", None):
+    if getattr(unet, "_ims_ip", None):
         pipe.unload_ip_adapter()
     cfg = [e.install_config for e in entries]
     pipe.load_ip_adapter([str(e.path) for e in entries], subfolder=[c["subfolder"] for c in cfg],
                          weight_name=[c["weight_name"] for c in cfg],
                          image_encoder_folder=cfg[0].get("image_encoder_folder"))
-    pipe._ims_ip = names
+    unet._ims_ip = names
     return list(names)
 
 
 def drop_ip_adapters(pipe) -> None:
-    if getattr(pipe, "_ims_ip", None):
+    if getattr(pipe.unet, "_ims_ip", None):
         pipe.unload_ip_adapter()
-        pipe._ims_ip = None
+        pipe.unet._ims_ip = None
 
 
 class IdentityEngine:
@@ -49,10 +59,8 @@ class IdentityEngine:
         self.rt, self.reg, self.gen, self.pose, self.scorer = runtime, registry, generator, pose, scorer
 
     def _pipe(self):
-        if not self.gen.is_xl:
-            raise EngineUnavailable("Identity conditioning requires the SDXL base model + IP-Adapter Plus Face")
         pipe = self.gen.text2img_pipe()
-        ensure_ip_adapters(pipe, self.rt, self.reg, ("identity",))
+        ensure_ip_adapters(pipe, self.rt, self.reg, (adapter_task(self.gen, "identity"),))
         return pipe
 
     def _with_lora(self, pipe, identity: dict, lora_local_path: str | None):

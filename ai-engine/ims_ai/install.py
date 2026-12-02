@@ -33,11 +33,17 @@ class InstallRefused(Exception):
     pass
 
 
+WEIGHT_SUFFIXES = (".safetensors", ".pth", ".onnx")
+
+
+def weight_files(path: Path) -> list[Path]:
+    return [p for p in path.rglob("*") if p.is_file() and p.suffix in WEIGHT_SUFFIXES and ".cache" not in p.parts]
+
+
 def tree_digest(path: Path) -> str:
     """sha256 over (relative path, file sha256) of all weight files, sorted - stable across machines."""
     h = hashlib.sha256()
-    for f in sorted(p for p in path.rglob("*") if p.is_file() and p.name != INSTALL_MARKER
-                    and p.suffix in (".safetensors", ".pth", ".onnx")):
+    for f in sorted(weight_files(path)):
         fh = hashlib.sha256()
         with open(f, "rb") as fp:
             for chunk in iter(lambda: fp.read(1 << 20), b""):
@@ -69,7 +75,12 @@ def install(entry: ModelEntry, ack_restricted: bool = False, token: str | None =
             from rembg import new_session
         except ImportError as e:
             raise InstallRefused("rembg not installed (pip install rembg onnxruntime)") from e
-        new_session(src.split(":", 1)[1])  # downloads into ~/.u2net
+        session = new_session(src.split(":", 1)[1])  # rembg downloads into its own model directory
+        # Copy the ONNX weights into the registry folder so the checksum covers the real file.
+        import shutil
+
+        onnx = Path(type(session).download_models())
+        shutil.copy2(onnx, dest / onnx.name)
     elif src.startswith("https://"):
         if entry.install_config.get("format") != "pth_weights_only":
             raise InstallRefused(f"{entry.name}: direct downloads must declare format=pth_weights_only")
@@ -81,6 +92,11 @@ def install(entry: ModelEntry, ack_restricted: bool = False, token: str | None =
         snapshot_download(repo_id=src, revision=entry.revision or "main", local_dir=str(dest),
                           allow_patterns=entry.install_config.get("allow_patterns") or ["*.json", "*.safetensors", "*.txt"],
                           ignore_patterns=[f"*{s}" for s in FORBIDDEN_SUFFIXES], token=token)
+    marker = dest / INSTALL_MARKER
+    if not weight_files(dest):
+        marker.unlink(missing_ok=True)
+        raise InstallRefused(f"{entry.name}: no weight files (.safetensors/.onnx/.pth) were downloaded - check "
+                             "allow_patterns / variant against the repository; NOT marked installed")
     digest = tree_digest(dest)
     if entry.checksum_sha256 and entry.checksum_sha256 != digest:
         raise InstallRefused(f"{entry.name}: checksum mismatch (expected {entry.checksum_sha256}, got {digest}) - "

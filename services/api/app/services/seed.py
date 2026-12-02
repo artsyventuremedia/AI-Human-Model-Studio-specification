@@ -68,9 +68,10 @@ def _registry_file():
     import os
     from pathlib import Path
 
-    candidates = [os.environ.get("IMS_MODEL_REGISTRY_FILE"),
-                  Path(__file__).resolve().parents[4] / "ai-engine" / "model-registry" / "models.yaml",
-                  Path("/app/model-registry/models.yaml")]
+    here = Path(__file__).resolve()
+    # Repo checkout: <root>/services/api/app/services/seed.py ; container image: /app/app/services/seed.py
+    candidates = [os.environ.get("IMS_MODEL_REGISTRY_FILE"), Path("/app/model-registry/models.yaml")]
+    candidates += [p / "ai-engine" / "model-registry" / "models.yaml" for p in here.parents]
     return next((Path(c) for c in candidates if c and Path(c).exists()), None)
 
 

@@ -1,110 +1,109 @@
 # PROJECT_STATUS
 
-_Last updated: 2026-12-02 · Milestone 4: Windows installer built and installation verified; video module removed (scope change); real generation verified end to end
-on CPU; PostgreSQL, browser and backup/restore verified_
+_Last updated: 2026-12-02 · Milestone 5: Docker deployment verified; identity consistency and virtual try-on
+verified on real weights (CPU); try-on pipeline and QC fixed_
 
-**Scope change (2026-12-02):** the product owner removed video generation. All video endpoints, the job type and
-pool, `video_jobs` (dropped by migration `0002`, which also deletes existing video data), the UI, the engine
-module, the worker handler, registry entries, infrastructure and docs are removed. Re-verified afterwards:
-API 63/63 on SQLite and PostgreSQL (including the data migration), engine 38, worker 26 (+6 real-diffusers),
-local agent 7, web vitest 18, browser E2E 17, web builds clean.
+**Scope change (2026-12-02):** the product owner removed video generation (migration `0002` drops `video_jobs` and
+deletes video data).
 
 ## Development environment
 * Windows 11, 31.7 GB RAM, **Intel Iris Xe only, so no NVIDIA GPU**, Python 3.12, Node 26, Microsoft Edge.
-* **Not installed:** Docker or Rust.
-* **PostgreSQL 16:** run embedded through `pgserver`, real binaries including `pg_dump` and `pg_restore`.
-* **Network to Hugging Face:** about 20 KB/s to 1 MB/s, which limits which weights can be downloaded here.
+* **Installed for this project:**
+  * Rust 1.100 + Visual Studio 2022 C++ Build Tools (desktop app)
+  * Docker Engine 29.1 + Compose 2.40 inside WSL2 Ubuntu 26.04 (deployment)
+  * embedded PostgreSQL 16 via `pgserver` (tests)
+* **AI weights installed** (licence-gated installer, checksums pinned in the registry):
+  * SD 1.5 base and SD 1.5 inpainting
+  * IP-Adapter Plus Face / Plus (SD 1.5)
+  * rembg U²-Net and U²-Net cloth parsing
 
 ## Verification results (all run 2026-12-02)
 
 | What | How | Result |
 |---|---|---|
-| **Real image generation** (SD 1.5, production engine) | `tests/ai-quality/cpu_verify.py` | ✅ photorealistic output, [`cpu_verification.png`](tests/ai-quality/cpu_verification.png); licence-gated install, checksum recorded, AI labels and IPTC XMP |
-| **Full stack with real weights**: real API + real worker process + SD 1.5 | `tests/e2e/full_stack_e2e.py --real` | ✅ category generation → served asset with AI labels → save model → inpaint, outpaint, upscale → dashboard ([results](tests/e2e/results-real.json), [outputs](tests/e2e/output-real/)) |
-| Full stack with the tiny test checkpoint | `tests/e2e/full_stack_e2e.py` | ✅ |
-| Real diffusers through the engine and handlers (txt2img, img2img, variation, inpaint, outpaint, relight, upscale, remove-object, restore, face-refine guard, capability reporting) | `IMS_RUN_INTEGRATION=1 pytest workers/inference/tests/test_integration_real_engine.py` | ✅ 6 passed |
-| API on SQLite | `cd services/api && pytest` | ✅ 63 passed |
-| API on **PostgreSQL 16** | `python services/api/tests/run_postgres.py` | ✅ 63 passed, including 8 parallel workers racing for jobs |
-| **Backup & restore drill** (PostgreSQL) | `python tests/ops/backup_restore_drill.py` | ✅ encrypted at rest; 52 tables and 78/78 rows restored; encrypted columns decrypt ([results](tests/ops/drill_results.json)) |
-| **Browser E2E** (Edge, real API, static export) | `npm run test:e2e -w apps/web` | ✅ 17 passed, stable over repeated runs |
-| AI engine unit tests | `pytest ai-engine/tests` | ✅ 38 passed |
-| Worker unit tests | `pytest workers/inference/tests` | ✅ 26 passed (+6 integration, opt-in) |
-| Local agent | `pytest apps/local-agent/tests` | ✅ 7 passed |
-| Web unit tests / API client | `vitest` | ✅ 18 / 9 passed |
-| Web type check, lint, builds | `tsc`, `eslint`, `next build` (standalone and export) | ✅ clean |
+| **Real image generation** (SD 1.5, production engine) | `tests/ai-quality/cpu_verify.py` | ✅ photorealistic output ([image](tests/ai-quality/cpu_verification.png)) with AI labels and IPTC XMP |
+| **Identity consistency, real weights** | `tests/ai-quality/identity_tryon_verify.py` | ✅ the same person across office, hotel and street; scored 0.759 vs 0.639 for the baseline ([contact sheet](tests/ai-quality/identity_tryon/contact_sheet.png)) |
+| **Virtual try-on, real weights** | `tests/ai-quality/tryon_verify.py` | ✅ denim jacket fitted; ΔE 6.0, texture 0.906, face pixels changed 0.0, identity preserved ([result](tests/ai-quality/identity_tryon/tryon_v2_sheet.png)) |
+| **Full stack with real weights** (API + worker + SD 1.5) | `tests/e2e/full_stack_e2e.py --real` | ✅ generate → served with AI labels → save model → inpaint, outpaint, upscale → dashboard |
+| **Docker Compose deployment** | `docker compose up -d --build` in WSL2 + `tests/deploy/compose_smoke.py` | ✅ all 9 services healthy; **16/16** smoke checks through nginx over HTTPS (ClamAV, S3 storage, Celery backup, HSTS) |
+| **`scripts/backup.sh` on the live stack** | compose mode | ✅ AES-256 database dump + rclone mirror of 6 bucket objects |
+| Backup & restore drill (PostgreSQL) | `tests/ops/backup_restore_drill.py` | ✅ 52 tables / 78 rows restored; encrypted columns decrypt |
+| Real diffusers through engine + handlers | `IMS_RUN_INTEGRATION=1 pytest …/test_integration_real_engine.py` | ✅ 6 passed |
+| API (SQLite / **PostgreSQL 16**) | `pytest` / `tests/run_postgres.py` | ✅ 63 / 63, including a parallel-claim race |
+| Browser E2E (Edge) | `npm run test:e2e -w apps/web` | ✅ 17 passed |
+| AI engine / worker / local agent | pytest | ✅ 43 / 26 (+6 opt-in) / 7 |
+| Web unit / API client / type check / lint / builds | vitest, tsc, eslint, next build | ✅ 18 / 9 / clean / clean / both modes |
 | Migrations | upgrade → downgrade → upgrade; `alembic check` | ✅ no drift |
-| Desktop (Tauri) Rust unit tests | `cargo test` (apps/desktop/src-tauri) | ✅ 6 passed |
-| **Windows installers** | `npx tauri build --bundles nsis,msi` | ✅ `AI Human Model Studio_1.0.0_x64-setup.exe` (3.0 MB) and `…_x64_en-US.msi` (4.0 MB) |
-| **Windows installation test** | silent NSIS install → launch ×3 → screenshot → silent uninstall | ✅ installs per-user, listed in Apps & features, window renders the studio ([screenshot](docs/user-manual/images/desktop-sign-in.png)), uninstalls cleanly |
-| Docker / Kubernetes | syntax only | ❌ **not run** (no Docker) |
-| GPU, SDXL, identity, try-on, LoRA on real weights | — | ❌ **not run** (no NVIDIA GPU) |
+| Windows installers + install test | `tauri build`; silent install → launch → uninstall | ✅ NSIS + MSI; app renders; clean uninstall (unsigned) |
+| **SDXL, LoRA training** | `tests/gpu/run_gpu_acceptance.sh` | ❌ **not run: needs an NVIDIA GPU** (LoRA training is CUDA-only by design) |
+| Kubernetes | syntax only | ❌ not run (no cluster) |
 
-## Bugs found and fixed this milestone
-These were caught by testing against real systems rather than fakes. Each would have broken production.
-
+## Bugs found and fixed in Milestone 5
 | # | Bug | Found by | Fix |
 |---|---|---|---|
-| 1 | **Workers could never claim jobs on PostgreSQL** (`FOR UPDATE` on an outer join) | PostgreSQL suite | lock only the job row (`FOR UPDATE OF generation_jobs SKIP LOCKED`) |
-| 2 | Race: concurrent workers could claim the same job (non-PostgreSQL databases) | parallel-claim test | atomic compare-and-set `UPDATE … WHERE status='queued'` |
-| 3 | **Every web studio page spun forever** (store hydration flag never set) | browser E2E | hydration flag set after mount |
-| 4 | **Every outpaint crashed** (mask paste size mismatch) | real-diffusers integration | fixed mask construction |
-| 5 | img2img / inpaint crashed when `steps × strength < 1` | real-diffusers integration | `effective_steps()` guard |
-| 6 | Composed prompts exceeded CLIP's 77-token limit; style, scene and quality were silently cut | worker logs | priority-ranked prompt composition within a token budget, plus tests |
-| 7 | Outpainting invented extra people at the edges | visual inspection of real output | environment-only fill prompt and negative guidance (verified visually) |
-| 8 | Engine advertised `face_refine` without OpenCV; OpenCV 5 removed the Haar detector | integration | Python-dependency checks in capability reporting; `opencv<5` pin |
-| 9 | Users weren't told *why* identity jobs waited (worker online but lacking weights) | real-model E2E | capability-aware queue message |
-| 10 | Attention slicing made CPU inference about 4× slower | profiling | opt-in on CPU (`IMS_ATTENTION_SLICING=1`) |
-| 11 | Per-user API limit (120/min) too low for the SPA; actions failed with 429 | browser E2E | default 600/min; generation stays 20/min; auth limits configurable |
-| 12 | Backups from the Celery task had no restore path | backup drill | `python -m app.cli restore-backup KEY TARGET --confirm` |
+| 1 | **Background tasks never ran in production.** Celery sent to queue `ims-cpu`, but workers listen on `default,media,maintenance` | Docker smoke test | aligned the queue name (backups, retention, failover now run) |
+| 2 | **Seeding crashed in the container** (registry path assumed the repo folder depth) | Docker deploy | depth-independent lookup |
+| 3 | **Web image could not build** (not workspace-aware; wrong API URL variable; no `public/`) | Docker build | workspace Dockerfile; `NEXT_PUBLIC_API_URL=same-origin` behind nginx |
+| 4 | **MinIO images no longer published**, so the stack and backup scripts could not deploy | Docker deploy | SeaweedFS S3 (Apache-2.0) + rclone |
+| 5 | Celery containers reported unhealthy (inherited the API's HTTP health check) | Docker deploy | dedicated worker/beat health checks |
+| 6 | `.env` from the Windows checkout had CRLF line endings, which broke `backup.sh` | backup run | generator strips CR |
+| 7 | **Try-on painted over the model's face** (proportion mask on a reclining pose) | real try-on | U²-Net cloth parsing + mandatory face exclusion |
+| 8 | Try-on produced blur (inpainting derived from a non-inpainting model) | real try-on | architecture-matched inpainting model |
+| 9 | **Garment QC flagged every valid try-on** (pixel-aligned SSIM on re-posed garments) | real try-on | alignment-free texture gate (SSIM informational) |
+| 10 | Identity jobs impossible without SDXL; adapters not paired to the base architecture | identity test | SDXL ↔ SD 1.5 adapter/inpaint pairing |
+| 11 | Adapter state tracked per pipeline although pipelines share one UNet, so a stale adapter followed try-on | code review | state tracked on the shared UNet |
+| 12 | **Installer marked models "installed" with no weights** (empty-input checksum) | install logs | refuses without weight files; rembg weights hashed; checksums pinned |
+| 13 | fp16-only repositories could not load on CPU | install | declared variant always requested (upcast on CPU) |
+| 14 | SD 1.5 inpainting failed to load (bundled safety checker) | real try-on | engine's own safety layer used instead |
 
-## Added this milestone
-* **ClamAV upload scanning** (clamd `INSTREAM`): fail-closed, covers PDFs, `clamav` service in Compose, tests with
-  a protocol-level fake clamd.
-* **Single model registry:** the API seeds from `ai-engine/model-registry/models.yaml`, which is copied into the
-  API image.
-* **Model favourites, identity report and image review status** are exposed in the API, and the web uses them
-  instead of tag workarounds.
-* Edit `steps` control; browser E2E suite; PostgreSQL test runner; backup/restore drill; full-stack E2E script.
+Earlier milestones fixed 12 further bugs, including PostgreSQL job claiming, a parallel double-claim race, the web
+hydration spinner, the outpaint crash and CLIP prompt truncation (see git history).
 
 ## Acceptance tests (spec §29)
 
 | # | Test | Status |
 |---|---|---|
-| 1–3 | Male and female models, all 6 categories | ✅ API (12 cases); ✅ **real image generated** (Indian Ethnic, SD 1.5); browser ✅ |
-| 4–5 | Customize appearance, save identity | ✅ API + browser; ✅ save model in the real-model E2E |
-| 6–9 | Identity reuse, outfit change, multiple poses, batch photoshoots | ✅ orchestration · ❌ real identity quality (needs IP-Adapter + SDXL on GPU) |
-| 10–11 | Product upload and visualisation | ✅ orchestration + browser upload · ❌ real try-on (needs segmentation/IP-Adapter weights) |
-| 12 | Edit images | ✅ **real** inpaint, outpaint, upscale, relight, variation, remove-object, restore |
-| 13–14 | Influencers, brand ambassadors | ✅ API + browser (captions with disclosure) |
-| 15 | Videos | ➖ removed from scope by the product owner |
+| 1–3 | Male/female models, all 6 categories | ✅ API + browser + real image |
+| 4–5 | Customize appearance, save identity | ✅ |
+| **6** | **Same identity in different environments** | ✅ **real weights**: same person across 3 scenes; measurable gain vs baseline |
+| **7** | **Change clothing, keep identity** | ✅ **real weights**: try-on with face untouched and identity preserved |
+| 8–9 | Multiple poses / batch photoshoots | ✅ orchestration; pose is prompt-guided (ControlNet licence pending) |
+| **10–11** | **Upload products / product visualisation** | ✅ browser upload + **real try-on** with garment QC |
+| 12 | Edit images | ✅ real inpaint, outpaint, upscale, relight, variation, remove-object, restore |
+| 13–14 | Influencers, brand ambassadors | ✅ |
+| 15 | Videos | ➖ removed from scope |
 | 16 | Organise & export | ✅ |
-| 17–19 | Local, cloud, private GPU; switching | ✅ scheduling logic; real worker process verified (CPU) · ❌ GPU hardware |
-| 20 | Concurrent jobs | ✅ including a PostgreSQL parallel race |
-| 21, 24 | Permissions, tenant isolation, security | ✅ API + browser + route-wide security sweep |
-| 22 | Windows installation | ✅ installer built and install/launch/uninstall verified (unsigned build) |
-| 23 | Backup & recovery | ✅ drill on PostgreSQL |
+| 17–19 | Local / cloud / private GPU; switching | ✅ scheduling verified; ❌ no NVIDIA hardware |
+| 20 | Concurrent jobs | ✅ (PostgreSQL race test) |
+| 21, 24 | Permissions, tenancy, security | ✅ |
+| 22 | Windows installation | ✅ (unsigned build) |
+| **23** | **Backup & recovery** | ✅ drill + live Docker backup (Celery task and `backup.sh`) |
 
-**Not declared complete (§33 rule 20):** two items remain. GPU-dependent AI quality (identity, try-on,
-LoRA, SDXL) and a Docker deployment.
+**Not declared complete (§33 rule 20).** What remains needs hardware or business decisions this machine can't
+provide:
+- **GPU (SDXL quality and LoRA training):** run `tests/gpu/run_gpu_acceptance.sh` on an NVIDIA host. It installs
+  the SDXL weights and runs identity, try-on, LoRA and full-stack checks with reports.
+- **Release hardening:** code signing, real domains, a payment provider and a licence review.
 
 ## Known gaps
-1. **No NVIDIA GPU here:** SDXL, IP-Adapter identity conditioning, try-on and LoRA training haven't
-   run with real weights. Identity and garment QC thresholds are uncalibrated.
-2. **Desktop release hardening:** the installer is **unsigned** (Windows SmartScreen will warn), and the updater
-   public key, update endpoint and CSP API origin (`api.example.com`) are placeholders that must be set to your real
-   domains before distribution.
-3. **Docker Compose and Kubernetes not run.**
-4. **Pose control is prompt-only** until the ControlNet licence is reviewed; no talking-avatar model is bundled.
-5. **Manual-invoice payments only.** Licence classifications are engineering assessments, not legal advice.
-6. **Browser E2E doesn't cover** flows that need finished GPU jobs, real-time WebSocket push in the browser, or
-   the desktop-only page.
+1. **SDXL quality and LoRA training haven't run** (no NVIDIA GPU). CPU runs use SD 1.5 with the same mechanisms.
+2. **QC thresholds are provisional:** identity 0.72, ΔE 12 and texture 0.85, from small samples. The Haar face
+   detector misses small or cropped faces, so a stronger commercially licensed detector is recommended.
+3. **Desktop installer is unsigned.** The API and updater domains are placeholders.
+4. **Pose control is prompt-only** until the ControlNet OpenPose licence is reviewed.
+5. **Manual-invoice payments only.** Licence classifications (including the cloth-parsing training data) need a
+   legal review.
+6. **Kubernetes manifests** are untested on a cluster.
 
 ## Next tasks
-1. **GPU host (≥24 GB VRAM):**
-   * `ims-models install sdxl-base ip-adapter-plus-face-sdxl ip-adapter-plus-sdxl rembg real-esrgan …`.
-   * Run `tests/e2e/full_stack_e2e.py --real` there, then extend it to identity, try-on and photoshoot.
-   * Calibrate the QC thresholds and benchmark VRAM and latency.
-2. Code-sign the installer, set the real API/updater domains and the updater signing key, then test the local
-   agent with a real GPU.
-3. `docker compose up` on Linux (including ClamAV) and repeat the drill against the containerised stack.
-4. Extend browser E2E to completed-job flows once a GPU worker is available in CI.
+1. NVIDIA host: `HF_TOKEN=… bash tests/gpu/run_gpu_acceptance.sh`, then calibrate the QC thresholds on real
+   catalogue data.
+2. Code-sign the installer; set the production domain, TLS certificate and updater key.
+3. Legal review of the registry licences; payment provider; Kubernetes staging deployment.
+
+## Technical decisions
+See `docs/architecture/adr/`:
+* **ADR-001:** modular monolith API.
+* **ADR-002:** tenancy and security.
+* **ADR-003:** pull-based GPU scheduling.
+* **ADR-004:** identity and try-on, including architecture pairing, face protection and texture QC.

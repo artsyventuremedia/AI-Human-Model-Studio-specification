@@ -6,7 +6,7 @@ the metadata and storage keys.
 | Environment | Backend | Notes |
 |---|---|---|
 | Local dev without Docker | `IMS_STORAGE_BACKEND=local` | Files under `IMS_STORAGE_LOCAL_PATH` |
-| Docker Compose | MinIO (`minio` service) | Bucket created by `minio-init`, SSE-S3 enabled, anonymous access disabled |
+| Docker Compose | SeaweedFS S3 gateway (`objectstore` service) | Bucket created automatically by the API on first use; access restricted to the generated S3 key; backups via rclone |
 | Cloud | S3 / GCS (S3 interop) / Azure via S3 gateway | See `infrastructure/terraform` (SSE-KMS, versioning, TLS-only policy) |
 
 Asset delivery goes through the API's HMAC-signed, expiring URLs (`/api/v1/files/...`), never through public

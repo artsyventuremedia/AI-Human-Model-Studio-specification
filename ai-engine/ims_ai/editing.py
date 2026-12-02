@@ -42,7 +42,8 @@ class Editor:
         from diffusers import AutoPipelineForInpainting
 
         try:
-            entry = self.reg.resolve("inpaint")
+            # Dedicated inpainting weights must match the base architecture (SDXL <-> SD 1.5 dev).
+            entry = self.reg.resolve("inpaint" if self.is_xl else "inpaint_dev")
         except EngineUnavailable as e:
             # Fallback: derive an inpainting pipeline from the base model (shares weights, lower quality).
             log.warning("dedicated inpainting model unavailable (%s); deriving from base model", e.reason)
@@ -53,8 +54,11 @@ class Editor:
 
         def load():
             kw = {"torch_dtype": self.rt.dtype, "use_safetensors": True}
-            if entry.install_config.get("variant") and self.rt.device != "cpu":
+            if entry.install_config.get("variant"):  # fp16 weights load (upcast) as fp32 on CPU
                 kw["variant"] = entry.install_config["variant"]
+            if entry.task == "inpaint_dev":
+                # SD 1.5 pipelines bundle a safety checker; outputs are screened by ims_ai.safety instead.
+                kw.update(safety_checker=None, feature_extractor=None, requires_safety_checker=False)
             p = AutoPipelineForInpainting.from_pretrained(str(entry.path), **kw).to(self.rt.device)
             p.set_progress_bar_config(disable=True)
             return p
